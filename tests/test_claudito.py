@@ -17,6 +17,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 import activity  # noqa: E402
+import chimes  # noqa: E402
+import focus  # noqa: E402
+import limits  # noqa: E402
 import seasons  # noqa: E402
 
 HOOK = os.path.join(ROOT, "claudito-hook")
@@ -147,6 +150,51 @@ class Hook(unittest.TestCase):
         self.assertNotIn("secret-thing", self.log())
 
 
+    # ----- compacting, subagents and the summary of a turn -----
+    def test_compact(self):
+        self.send("UserPromptSubmit")
+        self.assertEqual(self.send("PreCompact", trigger="auto")["mode"], "compact")
+        self.assertEqual(self.send("SessionStart", source="compact")["mode"], "thinking")
+        self.send("PreCompact", trigger="manual")
+        self.assertEqual(self.send("SessionStart", source="compact")["mode"], "idle")
+        self.assertEqual(self.send("SessionStart", source="startup")["mode"], "wake")
+
+    def test_subagents(self):
+        self.send("PreToolUse", tool_name="Agent", tool_input={"description": "Review"})
+        self.send("SubagentStart", agent_id="a1", agent_type="Explore")
+        s = self.send("PreToolUse", agent_id="a1", **GREP)
+        self.assertEqual((s["mode"], s["detail"]), ("lead", "Review"))   # Claudito goes on leading
+        self.assertEqual(s["agents"]["a1"]["mode"], "search")
+        self.assertEqual(s["agents"]["a1"]["type"], "Explore")
+        self.send("PreToolUse", agent_id="a2", **BASH)
+        s = self.send("SubagentStop", agent_id="a1")
+        self.assertEqual(list(s["agents"]), ["a2"])
+        self.assertNotIn("agents", self.send("SessionEnd"))
+
+    def test_subagent_permission_still_waits(self):
+        s = self.send("PermissionRequest", agent_id="a1", **BASH)
+        self.assertEqual(s["mode"], "waiting")
+        self.assertEqual(self.send("PreToolUse", agent_id="a2", **GREP)["mode"], "waiting")
+
+    def test_stats_of_a_turn(self):
+        self.send("UserPromptSubmit")
+        edit = {"tool_name": "Edit", "tool_input": {"file_path": "/x/a.py", "old_string": "a\nb\nc", "new_string": "a\nB\nc\nd"}}
+        self.send("PostToolUse", **edit)
+        self.send("PostToolUse", **edit)
+        self.send("PostToolUse", tool_name="Write", tool_input={"file_path": "/x/b.py", "content": "1\n2\n3"})
+        self.send("PostToolUse", **BASH)
+        self.send("PostToolUseFailure", **BASH)
+        s = self.send("Stop")
+        self.assertEqual(s["stats"], {"add": 7, "del": 2, "files": ["/x/a.py", "/x/b.py"], "cmds": 1, "errs": 1})
+        self.assertNotIn("stats", self.send("UserPromptSubmit"))
+
+    def test_stats_count_while_waiting(self):
+        self.send("UserPromptSubmit")
+        self.send("PermissionRequest", **BASH)
+        s = self.send("PostToolUse", tool_name="Write", tool_input={"file_path": "/x/c", "content": "x"})
+        self.assertEqual((s["mode"], s["stats"]["add"]), ("waiting", 1))
+
+
 class StatusLine(unittest.TestCase):
     def test_many_at_once(self):
         with tempfile.TemporaryDirectory() as d:
@@ -197,6 +245,10 @@ class Watch(unittest.TestCase):
                     {"hook_event_name": "PreToolUse", "session_id": "s", "cwd": "/x/proj", **BASH}).encode())
                 v = wait("terminal")
                 self.assertEqual((v["detail"], v["project"]), ("Build", "proj"))
+                self.assertEqual((v["others"], v["more"], v["agents"], v["limit"]), ([], 0, [], {}))
+                for name in chimes.TUNES:
+                    with open(os.path.join(folder, f"sound-{name}.wav"), "rb") as f:
+                        self.assertEqual(f.read(4), b"RIFF")
             finally:
                 p.terminate()
                 out, err = p.communicate(timeout=10)
@@ -303,7 +355,7 @@ class Registry(unittest.TestCase):
             put("4.json", "[]")
             put("5.secret.key", "x")
             got = activity.read_registry(d, alive=lambda pid, started: pid != 2)
-            self.assertEqual(got, {"a": {"status": "busy", "since": 5.0, "desktop": False}})
+            self.assertEqual(got, {"a": {"status": "busy", "since": 5.0, "desktop": False, "pid": 1}})
             put("1.json", json.dumps({"sessionId": "a", "entrypoint": "claude-desktop"}))
             self.assertTrue(activity.read_registry(d, alive=lambda pid, started: pid == 1)["a"]["desktop"])
         self.assertIsNone(activity.read_registry(os.path.join(d, "nope")))
@@ -452,6 +504,92 @@ class Seasons(unittest.TestCase):
                 self.assertTrue(rows)
                 self.assertEqual({len(r) for r in rows}, {26}, season)
                 self.assertLessEqual(set("".join(rows)) - {"."}, colors, season)
+
+
+class Crowd(unittest.TestCase):
+    def view(self, sid, mode, ts, **kw):
+        return {"session": sid, "mode": mode, "ts": ts, "turn": 0, **kw}
+
+    def test_others_most_urgent_first(self):
+        views = {s: self.view(s, m, t) for s, m, t in
+                 (("a", "build", 5), ("b", "waiting", 1), ("c", "sleep", 9), ("d", "idle", 8), ("e", "search", 7))}
+        others, more = activity.crowd(views, views["b"], limit=2)
+        self.assertEqual([v["session"] for v in others], ["e", "a"])
+        self.assertEqual(more, 1)   # "d"; the sleeping one doesn't count
+
+    def test_agents_and_stats_in_the_view(self):
+        s = {"mode": "lead", "ts": NOW, "agents": {"x": {"mode": "search", "ts": NOW - 5}, "old": {"ts": NOW - 5000},
+                                                   "bad": 3},
+             "stats": {"add": 3, "files": ["a", "b"]}}
+        v = activity.Tracker().update(json.dumps({"sessions": {"s": s}}), {}, NOW)[0]
+        self.assertEqual([(a["id"], a["mode"]) for a in v["agents"]], [("x", "search")])
+        self.assertEqual(v["stats"], {"add": 3, "del": 0, "files": 2, "cmds": 0, "errs": 0})
+        self.assertEqual(activity.agents_of(s, NOW, "sleep"), [])
+        self.assertEqual(activity.stats_of({"stats": {}}), {})
+
+    def test_chimes(self):
+        c = activity.Chimes(NOW)
+        self.assertEqual(c.update({"s": self.view("s", "waiting", NOW - 10)}, NOW), [])   # older than the watcher
+        self.assertEqual(c.update({"s": self.view("s", "waiting", NOW + 1)}, NOW + 1), ["waiting"])
+        self.assertEqual(c.update({"s": self.view("s", "waiting", NOW + 1)}, NOW + 2), [])   # once
+        quick = self.view("s", "done", NOW + 5, turn=NOW + 2)
+        self.assertEqual(c.update({"s": quick}, NOW + 5), [])
+        long = self.view("t", "done", NOW + 30, turn=NOW + 2)
+        self.assertEqual(c.update({"t": long}, NOW + 30), ["done"])
+
+
+class SoundsLimitsFocus(unittest.TestCase):
+    def test_sounds_are_wav(self):
+        with tempfile.TemporaryDirectory() as d:
+            chimes.write_all(d)
+            self.assertEqual(sorted(os.listdir(d)), sorted(f"sound-{n}.wav" for n in chimes.TUNES))
+            for name in chimes.TUNES:
+                with open(os.path.join(d, f"sound-{name}.wav"), "rb") as f:
+                    self.assertEqual(f.read(4), b"RIFF")
+
+    def test_closest_limit(self):
+        self.assertEqual(limits.closest([]), {})
+        self.assertEqual(limits.closest([(40, 10), (100, 99)]), {"pct": 100, "resetsAt": 99})
+        data = {"rate_limits": {"five_hour": {"used_percentage": 85, "resets_at": NOW + 60},
+                                "seven_day": {"used_percentage": 99, "resets_at": NOW - 1},   # reset since
+                                "bad": "x"}}
+        self.assertEqual(limits.closest(limits.rows(data, NOW)), {"pct": 85, "resetsAt": NOW + 60})
+        self.assertEqual(limits.rows({"rate_limits": {"five_hour": {"used_percentage": True}}}, NOW), [])
+        self.assertEqual(limits.read("/nonexistent/statusline.json", NOW), {})
+
+    def test_ancestors(self):
+        table = {10: 9, 9: 8, 8: 1}
+        self.assertEqual(focus.ancestors(10, table.get), [10, 9, 8])
+        self.assertEqual(focus.ancestors(0, table.get), [])
+        self.assertEqual(focus.ancestors(1, {1: 2, 2: 1}.get), [])
+        self.assertEqual(focus.ancestors(2, {2: 3, 3: 2}.get), [2, 3])   # a loop stops
+        me = focus.ancestors(os.getpid())
+        self.assertEqual(me[:2], [os.getpid(), os.getppid()])
+
+
+class UsageActivity(unittest.TestCase):
+    def test_streak_and_achievements(self):
+        import importlib.util
+        from importlib.machinery import SourceFileLoader
+        path = os.path.join(ROOT, "claudito-usage")
+        spec = importlib.util.spec_from_loader("claudito_usage", SourceFileLoader("claudito_usage", path))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        today = dt.date.today()
+
+        def day(n):
+            return (today - dt.timedelta(days=n)).isoformat()
+
+        c = {"in": 0, "out": 400_000, "cacheW": 0, "cacheR": 0, "msgs": 3}
+        entries = [{"days": {day(n): {"p": {"m": c}} for n in (1, 2, 3, 10, 11)}, "sessions": {}}]
+        night = dt.datetime.combine(today, dt.time(3, 0)).timestamp()
+        sessions = {"s": {"first": night - 4 * 3600, "last": night}}
+        a = mod.activity(entries, sessions, today)
+        self.assertEqual(len(a["calendar"]), mod.CALENDAR_DAYS)
+        self.assertEqual(a["calendar"][-2]["out"], 400_000)
+        self.assertEqual((a["streak"], a["best"]), (3, 3))   # today has nothing yet: counts from yesterday
+        got = {x["id"]: x["got"] for x in a["achievements"]}
+        self.assertEqual(got, {"streak7": False, "million": True, "sessions100": False, "nightOwl": True, "marathon": True})
 
 
 if __name__ == "__main__":

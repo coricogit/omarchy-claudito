@@ -9,6 +9,8 @@ Item {
   // rows above the head (y < 0), which headRoom makes place for.
   property var clothes: []
   property int headRoom: 0
+  // Body colours {front, side, top}; null is the usual coral.
+  property var colors: null
   // A little "!": Claude Code is waiting for you.
   property bool badge: false
   readonly property int gh: headRoom > 0 ? headRoom + 13 : 14
@@ -21,6 +23,7 @@ Item {
   onBlinkChanged: canvas.requestPaint()
   onClothesChanged: canvas.requestPaint()
   onHeadRoomChanged: canvas.requestPaint()
+  onColorsChanged: canvas.requestPaint()
   onBadgeChanged: canvas.requestPaint()
   onWidthChanged: canvas.requestPaint()
   onHeightChanged: canvas.requestPaint()
@@ -43,7 +46,8 @@ Item {
       var ox = Math.floor((width - root.gw * p) / 2)
       var oy = Math.floor((height - root.gh * p) / 2) + root.headRoom * p
       function px(x, y, w, h, c) { ctx.fillStyle = c; ctx.fillRect(ox + x * p, oy + y * p, w * p, h * p) }
-      var front = "#EE7E55", side = "#C2582F", top = "#F7A07B", ink = "#1A1A1A"
+      var skin = root.colors || {}
+      var front = skin.front || "#EE7E55", side = skin.side || "#C2582F", top = skin.top || "#F7A07B", ink = "#1A1A1A"
       // body
       px(1, 2, 1, 9, side)
       px(2, 1, 13, 10, front)

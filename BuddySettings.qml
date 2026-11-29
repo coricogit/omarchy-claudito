@@ -12,6 +12,8 @@ Item {
   readonly property var corners: ["top-left", "top-right", "bottom-left", "bottom-right"]
   readonly property var sizes: ["small", "medium", "large"]
   readonly property var seasons: ["auto", "spring", "summer", "autumn", "winter", "none"]
+  readonly property var skins: ["coral", "kanagawa", "mint", "midnight", "accent"]
+  readonly property var captions: ["bubble", "classic"]
 
   property bool buddy: true
   property bool onTop: false
@@ -25,6 +27,16 @@ Item {
   property bool wearOutfit: true
   property bool notifyWaiting: true
   property bool notifyDone: true
+  // Body colour: one of skins ("accent" follows the Omarchy theme).
+  property string skin: "coral"
+  // A speech bubble over its head, or the classic caption under it; shown
+  // always, or only for a few seconds when something happens.
+  property string caption: "bubble"
+  property bool captionAuto: false
+  // 8-bit sounds when a session waits for you or a task ends.
+  property bool sounds: false
+  // Keep quiet (no sounds, no notifications) while Do not disturb is on.
+  property bool respectQuiet: true
   property bool loaded: false
 
   readonly property string dir: Quickshell.env("HOME") + "/.local/state/claudito"
@@ -43,6 +55,11 @@ Item {
     wearOutfit = s.wearOutfit !== false
     notifyWaiting = s.notifyWaiting !== false
     notifyDone = s.notifyDone !== false
+    skin = skins.indexOf(s.skin) >= 0 ? s.skin : "coral"
+    caption = captions.indexOf(s.caption) >= 0 ? s.caption : "bubble"
+    captionAuto = s.captionAuto === true
+    sounds = s.sounds === true
+    respectQuiet = s.respectQuiet !== false
     loaded = true
   }
 
@@ -54,7 +71,8 @@ Item {
   function set(name, value) {
     var next = { buddy: buddy, onTop: onTop, corner: corner, size: size, monitor: monitor,
                  season: season, wearHat: wearHat, wearOutfit: wearOutfit,
-                 notifyWaiting: notifyWaiting, notifyDone: notifyDone }
+                 notifyWaiting: notifyWaiting, notifyDone: notifyDone, skin: skin, caption: caption,
+                 captionAuto: captionAuto, sounds: sounds, respectQuiet: respectQuiet }
     next[name] = value
     apply(JSON.stringify(next))
     writer.command = ["sh", "-c", 'mkdir -p -m 700 "$1" && t="$(mktemp "$3.XXXXXX")" && printf "%s\\n" "$2" > "$t" && mv -f "$t" "$3"',

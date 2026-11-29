@@ -19,12 +19,16 @@ import time  # noqa: E402
 import traceback  # noqa: E402
 
 import activity  # noqa: E402
+import chimes  # noqa: E402
+import focus  # noqa: E402
+import limits  # noqa: E402
 import seasons  # noqa: E402
 
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
 DIR = os.path.join(RUNTIME, "claudito")
 STATE = os.path.join(DIR, "state.json")
 VIEW = os.path.join(DIR, "view.json")
+STATUSLINE = os.path.join(DIR, "statusline.json")
 POLL_SECONDS = 0.5
 SEASON_SECONDS = 60
 
@@ -49,6 +53,25 @@ def write_view(text):
     except BaseException:
         os.unlink(tmp)
         raise
+
+
+def trimmed(v, pids):
+    """What Buddy.qml needs of one session."""
+    return {"session": v["session"], "mode": v["mode"], "tool": v["tool"], "detail": v["detail"],
+            "project": v["project"], "resume": v["resume"], "pids": pids(v["pid"])}
+
+
+def build_view(view, views, season, limit, pids):
+    """The text of view.json: the session shown, the other awake ones beside
+    it, its subagents, the summary of its last turn and the plan limit."""
+    others, more = activity.crowd(views or {}, view)
+    out = {**trimmed(view, pids), "season": season,
+           "ts": view["ts"], "turn": view["turn"],
+           "agents": [{k: a[k] for k in ("id", "mode", "detail", "type")} for a in view.get("agents") or []],
+           "stats": view.get("stats") or {},
+           "others": [trimmed(v, pids) for v in others], "more": more,
+           "limit": limit}
+    return json.dumps(out)
 
 
 def only_one(alive):
@@ -77,6 +100,22 @@ def main():
         return
     tracker = activity.Tracker()
     notifier = activity.Notifier(time.time())
+    sounds = activity.Chimes(time.time())
+    try:
+        chimes.write_all(DIR)
+    except OSError:
+        traceback.print_exc()
+    lineage = {}   # pid -> its ancestors, which don't change while it runs
+
+    def pids(pid):
+        if not pid:
+            return []
+        if pid not in lineage:
+            if len(lineage) > 64:
+                lineage.clear()
+            lineage[pid] = focus.ancestors(pid)
+        return lineage[pid]
+
     written, season, season_at, failed = None, "", 0.0, False
     try:
         while alive():
@@ -88,14 +127,17 @@ def main():
                 if text is not None:
                     view, views = tracker.update(text, activity.read_registry(), now)
                     told = notifier.update(views, now) if views is not None else []
-                    out = json.dumps({**{k: view[k] for k in ("mode", "tool", "detail", "project")},
-                                      "season": season})
+                    heard = sounds.update(views, now) if views is not None else []
+                    out = build_view(view, views, season, limits.read(STATUSLINE, now), pids)
                     if out != written:
                         write_view(out)
                         written = out
                     for kind, v, seconds in told:
                         print(json.dumps({"kind": kind, "tool": v["tool"], "detail": v["detail"],
-                                          "project": v["project"], "seconds": seconds}), flush=True)
+                                          "project": v["project"], "seconds": seconds,
+                                          "session": v["session"]}), flush=True)
+                    for sound in heard:
+                        print(json.dumps({"kind": "chime", "sound": sound}), flush=True)
             except BrokenPipeError:
                 return
             except Exception:   # a surprise in those files must not stop the polling

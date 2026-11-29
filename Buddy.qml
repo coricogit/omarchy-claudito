@@ -7,13 +7,21 @@ import qs.Commons
 import qs.Commons as Commons
 
 import "code/plain.js" as Plain
+import "code/skins.js" as Skins
 import "ui"
 
 // Claudito on the desktop: a small layer-shell window in a corner of the
 // chosen screen (the first one unless picked in the bar panel), or of every
 // screen. It sits under your windows like a desktop widget, or above
-// them if you turn that on in the bar panel. Only the buddy itself takes
-// clicks (to poke it); the rest of the window lets them through.
+// them if you turn that on in the bar panel.
+//
+// The Claudito of the session that matters most stands in the corner, with a
+// speech bubble over its head (or the classic caption under it). Its
+// subagents follow it as little Clauditos and the other awake sessions stand
+// further out, away from the corner. Clicking one of those, or the main one
+// while it waits for you or has just finished, brings that session's window
+// to the front. Only the Clauditos take clicks; the rest of the window lets
+// them through.
 Scope {
   id: root
 
@@ -25,10 +33,33 @@ Scope {
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
   readonly property string season: settings.seasonFor(claude.season)
+  readonly property string seasonHat: settings.wearHat ? season : ""
+  readonly property string seasonOutfit: settings.wearOutfit ? season : ""
+  readonly property var skinColors: Skins.colors(settings.skin, Skins.hexOf(Commons.Color.accent))
+
+  // ---------- Do not disturb ----------
+  // The notification daemon keeps it in quiet.json; with it on (and
+  // respectQuiet), Claudito hides and makes no sound or notification.
+  property bool dnd: false
+  readonly property bool quiet: settings.respectQuiet && dnd
+  FileView {
+    id: quietFile
+    path: Quickshell.env("HOME") + "/.local/state/omarchy/notifications/quiet.json"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: {
+      var q = null
+      try { q = JSON.parse(text()) } catch (e) { q = null }
+      root.dnd = !!(q && q.dnd === true)
+    }
+    onLoadFailed: root.dnd = false
+  }
+  Timer { interval: 3000; running: true; repeat: true; onTriggered: quietFile.reload() }
 
   // ---------- What Claude Code is doing ----------
   // claudito-watch works it out for this and the bar widget, and says when
-  // something deserves a notification.
+  // something deserves a notification or a sound.
   Process {
     id: watcher
     command: ["/usr/bin/python3", "-B", String(Qt.resolvedUrl("claudito-watch")).replace(/^file:\/\//, "")]
@@ -53,7 +84,13 @@ Scope {
   function notify(line) {
     var n
     try { n = JSON.parse(line) } catch (e) { return }
-    if (!n || (n.kind !== "waiting" && n.kind !== "done")) return
+    if (!n || root.quiet) return
+    if (n.kind === "chime") {
+      if (settings.sounds && (n.sound === "waiting" || n.sound === "done"))
+        Quickshell.execDetached(["pw-play", claude.runtimeDir + "/claudito/sound-" + n.sound + ".wav"])
+      return
+    }
+    if (n.kind !== "waiting" && n.kind !== "done") return
     var waiting = n.kind === "waiting"
     if (!(waiting ? settings.notifyWaiting : settings.notifyDone)) return
     var title = strings.t(waiting ? "notify.waiting" : "notify.done")
@@ -71,6 +108,40 @@ Scope {
     // being transient, also out of the history.
     Quickshell.execDetached(["omarchy-notification-send", "--app-name", "Claudito", "-g", "󰚩",
                              "-u", "low", "-t", "5000", "--transient", title, Plain.plain(text)])
+  }
+
+  // ---------- Going to a session's window ----------
+  // pids: the session's process, then its parents. The first one that owns a
+  // window wins (the terminal, or the desktop app); of several, the one you
+  // were in last. Windows are named by address, never by class or title.
+  property var pendingPids: []
+  function focusSession(pids) {
+    if (!pids || !pids.length) return
+    pendingPids = pids
+    Hyprland.refreshToplevels()
+    focusLater.restart()
+  }
+  Timer {
+    id: focusLater
+    interval: 150
+    onTriggered: {
+      var list = Hyprland.toplevels ? Hyprland.toplevels.values : []
+      for (var p = 0; p < root.pendingPids.length; p++) {
+        var best = null, bestOrder = 1e9
+        for (var i = 0; i < list.length; i++) {
+          var ipc = list[i] ? list[i].lastIpcObject : null
+          if (!ipc || Number(ipc.pid) !== root.pendingPids[p]) continue
+          var order = ipc.focusHistoryID !== undefined ? Number(ipc.focusHistoryID) : 9999
+          if (order < bestOrder) { best = ipc; bestOrder = order }
+        }
+        if (best) {
+          var address = String(best.address || "")
+          if (/^0x[0-9a-f]+$/i.test(address))
+            Hyprland.dispatch('hl.dsp.focus({window = hl.get_window("address:' + address + '")})')
+          return
+        }
+      }
+    }
   }
 
   // Hyprland's window list does not follow fullscreen on its own.
@@ -93,9 +164,23 @@ Scope {
     return false
   }
 
+  // ---------- Sizes ----------
   readonly property real scaleFactor: settings.size === "small" ? 0.7 : settings.size === "large" ? 1.4 : 1
-  readonly property int buddyWidth: Math.round(180 * scaleFactor)
-  readonly property int buddyHeight: Math.round(150 * scaleFactor)
+  // One pixel of the main Claudito, of the other sessions and of subagents.
+  readonly property real p: 3 * scaleFactor
+  readonly property real pc: p * 0.75
+  readonly property real pm: p * 0.6
+  readonly property int buddyWidth: Math.round(60 * p)
+  readonly property int buddyHeight: Math.round(50 * p)
+  readonly property bool bubbleStyle: settings.caption !== "classic"
+
+  // Caption: always, or only for a few seconds when something happens.
+  property bool recent: true
+  Connections {
+    target: claude
+    function onLabelChanged() { root.recent = true; quietCaption.restart() }
+  }
+  Timer { id: quietCaption; interval: 6000; running: true; onTriggered: root.recent = false }
 
   ShellIpc {
     target: "corico.claudito"
@@ -154,8 +239,29 @@ Scope {
       margins.left: Style.space(18)
       margins.right: Style.space(18)
 
-      implicitWidth: root.buddyWidth
-      implicitHeight: root.buddyHeight + caption.height + Style.space(6)
+      // ---------- Layout ----------
+      // From the corner outwards: the main Claudito, its subagents right
+      // behind it, then the other sessions. The window grows away from the
+      // corner, so the main one stays put while others come and go.
+      readonly property var others: claude.others
+      readonly property var agents: claude.agents
+      readonly property int slotW: Math.max(root.buddyWidth, Math.round(Style.space(200) * Math.min(1, root.scaleFactor)))
+      readonly property int otherW: Math.round(44 * root.pc)
+      readonly property int miniW: Math.round(32 * root.pm)
+      readonly property int othersW: others.length * otherW + (claude.moreOthers ? 24 : 0)
+      readonly property int minisW: agents.length ? Math.min(agents.length, 3) * miniW + (agents.length > 3 ? 24 : 0) : 0
+      readonly property int sideW: othersW + minisW
+      // x of the main slot, and the direction "outwards" (-1 to the left).
+      readonly property int mainX: atLeft ? 0 : sideW
+      readonly property int outward: atLeft ? 1 : -1
+      readonly property int mainCenterX: mainX + slotW / 2
+      readonly property int topArea: bubbleStyle ? bubble.height + Style.space(10) : (atTop ? caption.height + Style.space(6) : 0)
+      readonly property int baseY: topArea + root.buddyHeight
+      readonly property int bottomArea: bubbleStyle ? (others.length ? 18 : 4) : (atTop ? 0 : caption.height + Style.space(6))
+      readonly property bool bubbleStyle: root.bubbleStyle
+
+      implicitWidth: sideW + slotW
+      implicitHeight: topArea + root.buddyHeight + bottomArea
 
       // Normal keeps it clear of the bar's exclusive zone.
       exclusionMode: ExclusionMode.Normal
@@ -164,32 +270,118 @@ Scope {
       WlrLayershell.layer: settings.onTop ? WlrLayer.Top : WlrLayer.Bottom
       WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-      // A full-screen window covers it: hide, so that it neither draws nor
-      // takes clicks meant for that window.
-      readonly property bool covered: root.fullscreenOn(modelData)
+      // A full-screen window covers it, or Do not disturb asks for quiet:
+      // hide, so that it neither draws nor takes clicks meant for others.
+      readonly property bool covered: root.fullscreenOn(modelData) || root.quiet
+      readonly property bool captionShown: !settings.captionAuto || root.recent || buddyMouse.containsMouse
+        || ["waiting", "done", "oops"].indexOf(claude.mode) >= 0 || claude.limitReached
 
-      mask: covered ? nothing : buddyRegion
-      Region { id: buddyRegion; x: buddy.x; y: buddy.y; width: buddy.width; height: buddy.height }
+      mask: covered ? nothing : clickable
+      Region {
+        id: clickable
+        item: buddy
+        Region { item: othersRow }
+      }
       Region { id: nothing }
 
       function poke() { pokeAnim.restart() }
 
+      // ---------- The other sessions ----------
+      Item {
+        id: othersRow
+        visible: !window.covered
+        x: window.atLeft ? window.slotW + window.minisW : 0
+        y: window.baseY - Math.round(50 * root.pc)
+        width: window.othersW
+        height: Math.round(50 * root.pc) + 16
+
+        Repeater {
+          model: window.others
+          Item {
+            required property var modelData
+            required property int index
+            // The one closest to the main Claudito first.
+            readonly property int slot: window.atLeft ? index : window.others.length - 1 - index
+            x: (window.atLeft ? 0 : (claude.moreOthers ? 24 : 0)) + slot * window.otherW - Math.round(8 * root.pc)
+            width: Math.round(60 * root.pc)
+            height: parent.height
+
+            Character {
+              width: Math.round(60 * root.pc)
+              height: Math.round(50 * root.pc)
+              mode: modelData.mode
+              hat: claude.hatOf(modelData.mode, modelData.resume)
+              seasonHat: root.seasonHat
+              seasonOutfit: root.seasonOutfit
+              colors: root.skinColors
+            }
+            Rectangle {
+              anchors.horizontalCenter: parent.horizontalCenter
+              y: Math.round(50 * root.pc) - 2
+              width: Math.min(parent.width, tag.implicitWidth + 10)
+              height: tag.implicitHeight + 2
+              radius: Style.cornerRadius > 0 ? 3 : 0
+              color: modelData.mode === "waiting" ? Commons.Color.urgent : Commons.Util.alpha(Commons.Color.background, 0.8)
+              Text {
+                id: tag
+                anchors.centerIn: parent
+                width: parent.width - 10
+                textFormat: Text.PlainText
+                text: modelData.project || "?"
+                color: modelData.mode === "waiting" ? Commons.Color.background : Commons.Color.foreground
+                font.family: Style.font.family
+                font.pixelSize: Style.font.caption
+                font.bold: modelData.mode === "waiting"
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+              }
+            }
+            MouseArea {
+              anchors.fill: parent
+              cursorShape: Qt.PointingHandCursor
+              onClicked: root.focusSession(modelData.pids)
+            }
+          }
+        }
+        Text {
+          visible: claude.moreOthers > 0
+          x: window.atLeft ? window.others.length * window.otherW : 0
+          y: parent.height - 16 - height
+          textFormat: Text.PlainText
+          text: "+" + claude.moreOthers
+          color: Commons.Color.foreground
+          style: Text.Outline
+          styleColor: Commons.Util.alpha(Commons.Color.background, 0.7)
+          font.family: Style.font.family
+          font.bold: true
+          font.pixelSize: Style.font.bodySmall
+        }
+      }
+
+      // ---------- The buddy ----------
       Character {
         id: buddy
+        x: window.mainX + (window.slotW - width) / 2
+        y: window.topArea
         width: root.buddyWidth
         height: root.buddyHeight
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: window.atTop ? caption.height + Style.space(6) : 0
-        mode: claude.mode
-        hat: claude.hat
-        seasonHat: settings.wearHat ? root.season : ""
-        seasonOutfit: settings.wearOutfit ? root.season : ""
+        mode: claude.shownMode
+        hat: claude.shownMode === "sleep" ? "nightcap" : claude.hat
+        seasonHat: root.seasonHat
+        seasonOutfit: root.seasonOutfit
+        colors: root.skinColors
+        limitPercent: claude.limitPct >= 0 && (claude.limitPct >= 80 || buddyMouse.containsMouse) ? claude.limitPct : -1
         visible: !window.covered
 
         MouseArea {
+          id: buddyMouse
           anchors.fill: parent
+          hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
-          onClicked: window.poke()
+          onClicked: {
+            window.poke()
+            if (claude.mode === "waiting" || claude.mode === "done") root.focusSession(claude.pids)
+          }
         }
 
         SequentialAnimation {
@@ -199,12 +391,117 @@ Scope {
         }
       }
 
+      // ---------- Its subagents ----------
+      Repeater {
+        model: window.covered ? [] : window.agents.slice(0, 3)
+        Character {
+          required property var modelData
+          required property int index
+          // The first one right behind the captain, the others further out.
+          x: window.atLeft
+             ? buddy.x + buddy.width - Math.round(12 * root.p) + index * window.miniW
+             : buddy.x + Math.round(12 * root.p) - (index + 1) * window.miniW - Math.round(16 * root.pm)
+          y: window.baseY - height
+          width: Math.round(60 * root.pm)
+          height: Math.round(50 * root.pm)
+          mode: modelData.mode
+          hat: claude.hatOf(modelData.mode, "")
+          colors: root.skinColors
+          opacity: 0
+          Component.onCompleted: opacity = 1
+          Behavior on opacity { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
+        }
+      }
+      Text {
+        visible: !window.covered && window.agents.length > 3
+        x: window.atLeft ? window.slotW + window.minisW - 22 : window.othersW + 2
+        y: window.baseY - 20
+        textFormat: Text.PlainText
+        text: "+" + (window.agents.length - 3)
+        color: Commons.Color.foreground
+        style: Text.Outline
+        styleColor: Commons.Util.alpha(Commons.Color.background, 0.7)
+        font.family: Style.font.family
+        font.bold: true
+        font.pixelSize: Style.font.bodySmall
+      }
+
+      // ---------- Speech bubble (or wooden sign with the summary) ----------
+      Item {
+        id: bubble
+        visible: window.bubbleStyle && window.captionShown && !window.covered && claude.label !== ""
+        readonly property int b: 3
+        readonly property bool sign: claude.summary
+        readonly property color fill: sign ? "#4A3424" : "#FFFDF8"
+        readonly property color ink: sign ? "#24170E" : "#1A1A1A"
+        readonly property color textColor: sign ? "#FFE8C2" : "#1A1A1A"
+        width: Math.min(window.slotW - 8, Math.max(bubbleLabel.implicitWidth, bubbleSub.visible ? bubbleSub.implicitWidth : 0) + 22)
+        height: bubbleCol.implicitHeight + 12
+        x: window.mainCenterX - width / 2
+        y: 0
+
+        Rectangle { x: bubble.b; width: parent.width - 2 * bubble.b; height: parent.height; color: bubble.ink }
+        Rectangle { y: bubble.b; width: parent.width; height: parent.height - 2 * bubble.b; color: bubble.ink }
+        Rectangle { x: bubble.b; y: bubble.b; width: parent.width - 2 * bubble.b; height: parent.height - 2 * bubble.b; color: bubble.fill }
+        // Stepped tail pointing down at the head.
+        Item {
+          visible: !bubble.sign
+          x: bubble.width / 2 - 6
+          y: bubble.height - bubble.b
+          Rectangle { x: 3; width: 6; height: bubble.b; color: bubble.fill }
+          Rectangle { y: bubble.b; width: 3; height: 3; color: bubble.ink }
+          Rectangle { x: 3; y: bubble.b; width: 6; height: 3; color: bubble.fill }
+          Rectangle { x: 9; y: bubble.b; width: 3; height: 3; color: bubble.ink }
+          Rectangle { x: 3; y: bubble.b + 3; width: 6; height: 3; color: bubble.ink }
+        }
+        // A frame of lighter wood on the sign.
+        Rectangle {
+          visible: bubble.sign
+          x: bubble.b + 2; y: bubble.b + 2
+          width: parent.width - 2 * bubble.b - 4; height: parent.height - 2 * bubble.b - 4
+          color: "transparent"
+          border.color: "#7A5233"
+          border.width: 1
+        }
+        Column {
+          id: bubbleCol
+          anchors.centerIn: parent
+          width: parent.width - 20
+          Text {
+            id: bubbleLabel
+            width: parent.width
+            textFormat: Text.PlainText
+            text: claude.label
+            color: bubble.textColor
+            font.family: Style.font.family
+            font.bold: true
+            font.pixelSize: Style.font.bodySmall
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideMiddle
+          }
+          Text {
+            id: bubbleSub
+            visible: text !== ""
+            width: parent.width
+            textFormat: Text.PlainText
+            text: claude.subLines.join("\n")
+            color: bubble.sign ? "#FFE8C2" : "#6E655D"
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+            lineHeight: 1.1
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideMiddle
+          }
+        }
+      }
+
+      // ---------- Classic caption, under the buddy (over it in a top corner) ----------
       Rectangle {
         id: caption
-        visible: !window.covered
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: window.atTop ? 0 : buddy.height + Style.space(6)
-        width: Math.min(parent.width, Math.max(captionText.implicitWidth, projectText.visible ? projectText.implicitWidth : 0) + Style.space(20))
+        visible: !window.bubbleStyle && window.captionShown && !window.covered
+        x: window.mainCenterX - width / 2
+        y: window.atTop ? 0 : window.baseY + Style.space(6)
+        width: Math.min(window.slotW, Math.max(captionText.implicitWidth, projectText.visible ? projectText.implicitWidth : 0) + Style.space(20))
         height: captionCol.implicitHeight + Style.space(8)
         radius: Style.cornerRadius > 0 ? height / 2 : 0
         color: Commons.Util.alpha(Commons.Color.background, 0.8)
@@ -230,10 +527,10 @@ Scope {
           }
           Text {
             id: projectText
-            visible: claude.project !== "" && claude.mode !== "sleep"
+            visible: text !== ""
             width: parent.width
             textFormat: Text.PlainText
-            text: claude.project
+            text: claude.subLines.join(" · ")
             color: Commons.Util.alpha(Commons.Color.foreground, 0.65)
             font.family: Style.font.family
             font.pixelSize: Style.font.caption

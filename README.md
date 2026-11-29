@@ -23,6 +23,7 @@ widgets.
 | Running subagents | Captain's cap | Points ahead |
 | Planning / tracking tasks | Wizard hat | Sparkles |
 | Making artifacts, skills, MCP calls | Beret | Paints |
+| Tidying up the conversation (compacting) | — | Squashes a box of papers |
 | Waiting for your permission or answer | (keeps its hat) | Waves, "!" bubble |
 | A tool failed | — | Sweat drop |
 | Finished | Party hat | Jumps with stars |
@@ -40,13 +41,30 @@ widgets.
     lines changed and API-equivalent cost
   - tokens written/read, replies and sessions for today, 7 and 30 days, a
     14-day chart and the projects and models you use most
-  - the settings of the desktop buddy, its seasonal clothes and the
-    notifications
+  - an activity calendar of the last 20 weeks, your streak of days in a row
+    and a few achievements
+  - the settings of the desktop buddy, its look, its seasonal clothes, the
+    notifications and the sounds
 - **On the desktop**: Claudito in a corner of the screen, under your windows
-  like a desktop widget, with a caption saying what it's doing and in which
-  project. From the bar panel you can hide it, keep it above your windows, and
-  pick its screen (or all of them), corner and size. Click it to poke it. It
+  like a desktop widget, with a speech bubble saying what it's doing and in
+  which project (or the classic caption under it, shown always or only when
+  something happens). From the bar panel you can hide it, keep it above your
+  windows, and pick its screen (or all of them), corner, size and colour
+  (coral, Kanagawa, mint, midnight or the accent of your Omarchy theme). It
   hides while a full-screen window covers its screen.
+  - **A Claudito per session**: the session that needs you most stands in the
+    corner and the other awake ones beside it, away from the corner, with their
+    project underneath (in orange while one waits for you).
+  - **Subagents** follow it as little Clauditos, each with the hat of what it
+    is doing.
+  - **A wooden sign** when a task ends: how long it took, lines added and
+    removed, files, commands and errors.
+  - **A battery** over its head with the plan limit closest to running out,
+    from 80 % on (or while you point at it). It sweats while it works from
+    80 %, and at 100 % it naps until the limit resets, saying when.
+  - **Click** a Claudito to go to its session's terminal or app window; the
+    main one does that while it waits for you or has just finished, and
+    otherwise you just poke it.
 - **Seasons**: Claudito dresses for the season where you live (from the country
   of your time zone, so it is right in both hemispheres). The hat shows when it
   has no work hat on; the outfit, always. The panel picks another season or
@@ -62,6 +80,11 @@ widgets.
 - **Notifications**, for 5 seconds, when Claude has been waiting for you for
   more than 5 seconds and when a task of a minute or more ends. Permissions in
   the Claude desktop app are left to the app's own notifications.
+- **Sounds** (off until you turn them on): little 8-bit tunes, played with
+  `pw-play`, when a session starts waiting for you and when a task of 10
+  seconds or more ends.
+- **Do not disturb**: while notifications are silenced, Claudito hides and
+  makes no sound or notification (you can turn that off in the panel).
 - **Several sessions**: one that needs you shows first, then the ones working,
   then the idle ones.
 
@@ -89,10 +112,20 @@ goes to `settings.json.claudito-backup`. From a terminal, the same step is
 New Claude Code sessions pick the hooks up on their own. In a session that is
 already open, run `/hooks` once.
 
+Coming from an older version? The panel asks you to connect again, to add the
+subagent and compacting hooks (`SubagentStart`, `SubagentStop`, `PreCompact`).
+
 Update with `omarchy plugin update corico.claudito`.
 
-To show or hide the buddy from a keybinding:
-`omarchy-shell corico.claudito toggle`. To move it to another screen:
+To show or hide the buddy from a keybinding, bind
+`omarchy-shell corico.claudito toggle`; for `SUPER+ALT+C`, add this to
+`~/.config/hypr/bindings.lua`:
+
+```lua
+o.bind("SUPER + ALT + C", "Toggle Claudito", "omarchy-shell corico.claudito toggle")
+```
+
+ To move it to another screen:
 `omarchy-shell corico.claudito monitor DP-2` (names from `hyprctl monitors`),
 or `omarchy-shell corico.claudito monitor all` for every screen.
 
@@ -110,8 +143,9 @@ can tidy `settings.json` later.
 
 ## How it works
 
-`claudito-hook` runs on session, prompt, tool, notification and stop events.
-It writes the current activity of each session to
+`claudito-hook` runs on session, prompt, tool, notification, stop, subagent
+and compacting events. It writes the current activity of each session (and of
+its subagents, and what its last turn changed) to
 `$XDG_RUNTIME_DIR/claudito/state.json` (a RAM folder only your user can read),
 and `claudito-watch`, which runs while the plugin does, decides from it what to
 show. No hook fires when you answer a permission, press Esc or close the
@@ -128,6 +162,11 @@ open. The history comes from your local transcripts in `~/.claude/projects`
 
 If the hook fails, it says so in `hook.log`, next to `state.json`.
 Tests: `python3 tests/test_claudito.py`.
+
+To go to a session's window, `claudito-watch` passes the session's process
+and its parents (from `/proc`) to the shell, which looks for the first of them
+that owns a Hyprland window. The activity calendar and achievements count every
+transcript kept in `~/.claude/projects`, not only the last 30 days.
 
 Your settings live in `~/.local/state/claudito/omarchy.json`.
 
