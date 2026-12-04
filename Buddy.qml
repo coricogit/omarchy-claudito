@@ -141,12 +141,32 @@ Scope {
     }
   }
 
-  // Hyprland's window list does not follow fullscreen on its own.
+  // Hyprland's window list does not follow fullscreen, a window's tags or a
+  // move between workspaces on its own.
   Connections {
     target: Hyprland
     function onRawEvent(event) {
-      if (event && String(event.name) === "fullscreen") Hyprland.refreshToplevels()
+      var name = event ? String(event.name) : ""
+      if (["fullscreen", "openwindow", "movewindowv2", "changefloatingmode"].indexOf(name) >= 0)
+        Hyprland.refreshToplevels()
     }
+  }
+
+  // A game on the monitor's visible workspace, full screen or not: Omarchy
+  // tags game windows "game" (Steam and Proton games, and others it knows).
+  function gameOn(screen) {
+    if (!settings.hideInGames) return false
+    var monitor = Hyprland.monitorFor(screen)
+    var workspace = monitor ? monitor.activeWorkspace : null
+    if (!workspace) return false
+    var list = Hyprland.toplevels.values
+    for (var i = 0; i < list.length; i++) {
+      var ipc = list[i] && list[i].workspace && list[i].workspace.id === workspace.id ? list[i].lastIpcObject : null
+      var tags = ipc && Array.isArray(ipc.tags) ? ipc.tags : []
+      for (var j = 0; j < tags.length; j++)
+        if (String(tags[j]).replace(/\*$/, "") === "game" && !ipc.hidden) return true
+    }
+    return false
   }
 
   function fullscreenOn(screen) {
@@ -267,9 +287,9 @@ Scope {
       WlrLayershell.layer: settings.onTop ? WlrLayer.Top : WlrLayer.Bottom
       WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-      // A full-screen window covers it, or Do not disturb asks for quiet:
-      // hide, so that it neither draws nor takes clicks meant for others.
-      readonly property bool covered: root.fullscreenOn(modelData) || root.quiet
+      // A full-screen window or a game covers it, or Do not disturb asks for
+      // quiet: hide, so that it neither draws nor takes clicks meant for others.
+      readonly property bool covered: root.fullscreenOn(modelData) || root.gameOn(modelData) || root.quiet
       readonly property bool captionShown: !settings.captionAuto || root.recent || buddyMouse.containsMouse
         || ["waiting", "done", "oops"].indexOf(claude.mode) >= 0 || claude.limitReached
 

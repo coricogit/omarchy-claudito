@@ -168,5 +168,7 @@
   "soundsHint": "Melodías de 8 bits cuando Claude te necesita o termina una tarea",
   "respectQuiet": "Callarse con «No molestar»",
   "respectQuietHint": "Sin sonidos, avisos ni Claudito mientras las notificaciones están silenciadas",
-  "buddy.click": "Pulsa un Claudito para ir a la ventana de su sesión"
+  "buddy.click": "Pulsa un Claudito para ir a la ventana de su sesión",
+  "hideInGames": "Esconderse en juegos",
+  "hideInGamesHint": "Se aparta del monitor donde hay un juego, aunque no esté a pantalla completa"
 }
