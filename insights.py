@@ -67,44 +67,80 @@ def day_of(ts):
     return dt.datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
 
 
-def track(log, now, mode, project):
-    """The day log after seeing mode at now: {"date", "spans": [[start, end,
-    mode, project], ...], "open": bool}. A new day starts a new log."""
+def _session_of(span):
+    return span[4] if len(span) == 5 else ""
+
+
+def track(log, now, mode, project, session=""):
+    """The day log after seeing one session in mode at now: {"date",
+    "spans": [[start, end, mode, project, session], ...], "open": {session:
+    True}}. Each session keeps its own stretch going, so sessions that run
+    side by side all count. A new day starts a new log."""
     today = day_of(now)
     if not isinstance(log, dict) or log.get("date") != today:
-        log = {"date": today, "spans": [], "open": False}
-    spans = log["spans"]
+        log = {"date": today, "spans": [], "open": {}}
+    if not isinstance(log.get("open"), dict):
+        log["open"] = {}   # a log from before sessions were told apart
+    spans, is_open = log["spans"], log["open"]
+    session = str(session or "")[:64]
+    last = next((sp for sp in reversed(spans) if _session_of(sp) == session), None)
     if mode not in WORK_MODES:
-        log["open"] = False
+        is_open.pop(session, None)
         return log
-    if mode == "thinking" and spans and log["open"]:
-        spans[-1][1] = now   # thinking between tools keeps the last hat
+    if mode == "thinking" and last and is_open.get(session):
+        last[1] = now   # thinking between tools keeps the last hat
         return log
     project = str(project or "")[:60]
-    last = spans[-1] if spans else None
-    if last and last[2] == mode and last[3] == project and (log["open"] or now - last[1] <= MERGE_SECONDS):
+    if last and last[2] == mode and last[3] == project and (is_open.get(session) or now - last[1] <= MERGE_SECONDS):
         last[1] = now
     else:
-        if last and log["open"]:
+        if last and is_open.get(session):
             last[1] = now
-        spans.append([now, now, mode, project])
+        spans.append([now, now, mode, project, session])
         del spans[:-MAX_SPANS]
-    log["open"] = True
+    is_open[session] = True
     return log
 
 
+def track_all(log, now, views):
+    """track() for every session Claude Code has open; the ones that are gone
+    stop their stretch."""
+    views = views or {}
+    for sid, v in views.items():
+        log = track(log, now, v.get("mode"), v.get("project"), sid)
+    if not views:
+        log = track(log, now, "", "", "")
+    for sid in [sid for sid in log["open"] if sid not in views]:
+        log["open"].pop(sid, None)
+    return log
+
+
+def wall_seconds(spans):
+    """Time with Claude at work, counting side-by-side sessions once."""
+    total, end = 0, None
+    for start, stop in sorted((sp["start"], sp["end"]) for sp in spans):
+        if end is None or start > end:
+            total += stop - start
+            end = stop
+        elif stop > end:
+            total += stop - end
+            end = stop
+    return total
+
+
 def summary(log, now):
-    """Today's stretches and seconds per mode, for the usage card."""
+    """Today's stretches and seconds per mode, for the usage card. A mode's
+    seconds add up across sessions; "seconds" is wall time."""
     if not isinstance(log, dict) or log.get("date") != day_of(now):
         return {"spans": [], "totals": {}, "seconds": 0}
     spans, totals = [], {}
     for s in log.get("spans", []):
-        if not (isinstance(s, list) and len(s) == 4):
+        if not (isinstance(s, list) and len(s) in (4, 5)):
             continue
-        start, end, mode, project = s
+        start, end, mode, project = s[:4]
         if not all(isinstance(v, (int, float)) for v in (start, end)) or mode not in WORK_MODES:
             continue
         end = max(end, start + 1)
         spans.append({"start": start, "end": end, "mode": mode, "project": str(project)[:60]})
         totals[mode] = totals.get(mode, 0) + (end - start)
-    return {"spans": spans, "totals": totals, "seconds": sum(totals.values())}
+    return {"spans": spans, "totals": totals, "seconds": wall_seconds(spans)}
