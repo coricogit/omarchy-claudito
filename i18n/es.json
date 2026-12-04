@@ -116,5 +116,57 @@
   "day.mode.plan": "Planeando",
   "day.mode.create": "Creando",
   "day.mode.work": "Herramientas",
-  "day.mode.thinking": "Pensando"
+  "day.mode.thinking": "Pensando",
+  "mode.compact": "Compactando la conversación…",
+  "limit.reached": "Límite del plan alcanzado",
+  "limit.backAt": "vuelvo a las %1",
+  "summary.doneIn": "¡Listo en %1!",
+  "summary.lines": {
+    "one": "+%1 −%2 · %3 archivo",
+    "other": "+%1 −%2 · %3 archivos"
+  },
+  "summary.cmds": {
+    "one": "%1 comando",
+    "other": "%1 comandos"
+  },
+  "summary.errs": {
+    "one": "%1 error",
+    "other": "%1 errores"
+  },
+  "agents": {
+    "one": "%1 subagente",
+    "other": "%1 subagentes"
+  },
+  "activity": "Actividad",
+  "calendar": "Últimas 20 semanas",
+  "streak": {
+    "one": "%1 día seguido",
+    "other": "%1 días seguidos"
+  },
+  "streakNone": "Aún sin racha: vuelve mañana",
+  "bestStreak": "mejor: %1",
+  "dayTip": "%1\n%2 tokens escritos",
+  "ach.streak7": "Una semana seguida",
+  "ach.million": "1 M de tokens escritos",
+  "ach.sessions100": "100 sesiones",
+  "ach.nightOwl": "Noctámbulo",
+  "ach.nightOwlTip": "Una sesión entre la 1 y las 5 de la mañana",
+  "ach.marathon": "Maratón de 3 horas",
+  "look": "Aspecto",
+  "skin": "Color",
+  "skin.coral": "Coral",
+  "skin.kanagawa": "Kanagawa",
+  "skin.mint": "Menta",
+  "skin.midnight": "Medianoche",
+  "skin.accent": "Acento del tema",
+  "caption": "Rótulo",
+  "caption.bubble": "Bocadillo",
+  "caption.classic": "Clásico",
+  "captionAuto": "Solo cuando algo cambia",
+  "captionAutoHint": "Muestra el rótulo unos segundos, y otra vez al pasar el ratón por Claudito",
+  "sounds": "Sonidos",
+  "soundsHint": "Melodías de 8 bits cuando Claude te necesita o termina una tarea",
+  "respectQuiet": "Callarse con «No molestar»",
+  "respectQuietHint": "Sin sonidos, avisos ni Claudito mientras las notificaciones están silenciadas",
+  "buddy.click": "Pulsa un Claudito para ir a la ventana de su sesión"
 }

@@ -23,6 +23,7 @@ para KDE Plasma 6.
 | Dirigiendo subagentes | Gorra de capitán | Señala adelante |
 | Planificando tareas | Sombrero de mago | Destellos |
 | Creando artifacts, skills, llamadas MCP | Boina | Pinta |
+| Compactando la conversación | — | Aplasta una caja de papeles |
 | Esperando tu permiso o respuesta | (se queda el sombrero) | Saluda, globo "!" |
 | Falló una herramienta | — | Gota de sudor |
 | Terminó | Gorro de fiesta | Salta con estrellas |
@@ -45,14 +46,31 @@ para KDE Plasma 6.
     color de cada sombrero, y cuánto tiempo dedicó a cada cosa
   - tokens escritos y leídos, respuestas y sesiones de hoy, 7 y 30 días, una
     gráfica de 14 días y los proyectos y modelos que más usas
-  - los ajustes del muñequito del escritorio, de su ropa de estación y de los
-    avisos
+  - un calendario de actividad de las últimas 20 semanas, tu racha de días
+    seguidos y algunos logros
+  - los ajustes del muñequito del escritorio, su aspecto, su ropa de estación,
+    los avisos y los sonidos
 - **En el escritorio**: Claudito en una esquina de la pantalla, debajo de tus
-  ventanas como un widget de escritorio, con un rótulo de lo que está haciendo
-  y en qué proyecto. Desde el panel de la barra puedes ocultarlo, ponerlo
-  encima de las ventanas y elegir su pantalla (o todas), esquina y tamaño. Haz clic en él para darle
-  un toque. Se oculta mientras una ventana a pantalla completa cubre su
-  pantalla.
+  ventanas como un widget de escritorio, con un bocadillo de lo que está
+  haciendo y en qué proyecto (o el rótulo clásico debajo, siempre o solo cuando
+  algo cambia). Desde el panel de la barra puedes ocultarlo, ponerlo encima de
+  las ventanas y elegir su pantalla (o todas), esquina, tamaño y color (coral,
+  Kanagawa, menta, medianoche o el acento de tu tema de Omarchy). Se oculta
+  mientras una ventana a pantalla completa cubre su pantalla.
+  - **Un Claudito por sesión**: la que más te necesita se queda en la esquina
+    y las demás despiertas a su lado, hacia fuera, con su proyecto debajo (en
+    naranja mientras alguna te espera).
+  - **Los subagentes** lo siguen como Clauditos pequeños, cada uno con el
+    sombrero de lo que está haciendo.
+  - **Un cartel de madera** al terminar una tarea: cuánto tardó, líneas
+    añadidas y quitadas, archivos, comandos y errores.
+  - **Una batería** sobre la cabeza con el límite del plan más cerca de
+    agotarse, a partir del 80 % (o al pasar el ratón). Desde el 80 % suda
+    mientras trabaja, y al 100 % se echa una siesta hasta que el límite se
+    reinicia, diciendo a qué hora.
+  - **Haz clic** en un Claudito para ir a la ventana de la terminal o la app
+    de su sesión; el principal lo hace mientras te espera o acaba de terminar,
+    y si no, solo le das un toque.
 - **Estaciones**: Claudito se viste según la estación de donde vives (por el
   país de tu zona horaria, así que acierta en los dos hemisferios). El gorro
   sale cuando no lleva uno de trabajo; el traje, siempre. En el panel puedes
@@ -68,6 +86,11 @@ para KDE Plasma 6.
 - **Avisos**, durante 5 segundos, cuando Claude lleva más de 5 segundos
   esperándote y cuando termina una tarea de un minuto o más. De los permisos en
   la aplicación de escritorio de Claude avisa ella misma.
+- **Sonidos** (apagados hasta que los enciendas): melodías de 8 bits, con
+  `pw-play`, cuando una sesión empieza a esperarte y cuando termina una tarea
+  de 10 segundos o más.
+- **No molestar**: mientras las notificaciones están silenciadas, Claudito se
+  oculta y no suena ni avisa (puedes desactivarlo en el panel).
 - **Varias sesiones**: primero se muestra la que te necesita, después las que
   trabajan y al final las inactivas.
 
@@ -95,10 +118,21 @@ mismo paso es `~/.config/omarchy/plugins/corico.claudito/setup`.
 Las sesiones nuevas de Claude Code usan los hooks automáticamente. En una sesión
 que ya estaba abierta, ejecuta `/hooks` una vez.
 
+¿Vienes de una versión anterior? El panel te pide conectar otra vez, para añadir
+los hooks de subagentes y de compactación (`SubagentStart`, `SubagentStop`,
+`PreCompact`).
+
 Para actualizar: `omarchy plugin update corico.claudito`.
 
-Para mostrar u ocultar el muñequito con un atajo:
-`omarchy-shell corico.claudito toggle`. Para pasarlo a otra pantalla:
+Para mostrar u ocultar el muñequito con un atajo, asigna
+`omarchy-shell corico.claudito toggle`; para `SUPER+ALT+C`, añade esto a
+`~/.config/hypr/bindings.lua`:
+
+```lua
+o.bind("SUPER + ALT + C", "Toggle Claudito", "omarchy-shell corico.claudito toggle")
+```
+
+ Para pasarlo a otra pantalla:
 `omarchy-shell corico.claudito monitor DP-2` (los nombres salen de `hyprctl monitors`),
 o `omarchy-shell corico.claudito monitor all` para tenerlo en todas.
 
@@ -117,7 +151,8 @@ ahí y no hace nada cuando el plugin ya no está, así que puedes limpiar
 ## Cómo funciona
 
 `claudito-hook` se ejecuta en los eventos de sesión, mensaje, herramientas,
-notificaciones y fin. Guarda la actividad de cada sesión en
+notificaciones, fin, subagentes y compactación. Guarda la actividad de cada
+sesión (y de sus subagentes, y lo que cambió en su último turno) en
 `$XDG_RUNTIME_DIR/claudito/state.json` (una carpeta en RAM que solo puede leer tu
 usuario) y `claudito-watch`, que funciona mientras lo hace el plugin, decide a
 partir de él qué mostrar. Ningún hook avisa cuando respondes a un permiso,
@@ -136,6 +171,12 @@ ningún sitio.
 
 Si el hook falla, lo deja escrito en `hook.log`, junto a `state.json`.
 Pruebas: `python3 tests/test_claudito.py`.
+
+Para ir a la ventana de una sesión, `claudito-watch` le pasa al shell el
+proceso de la sesión y sus padres (de `/proc`), y el shell busca el primero que
+tenga una ventana de Hyprland. El calendario de actividad y los logros cuentan
+todas las transcripciones que guarda `~/.claude/projects`, no solo los últimos
+30 días.
 
 Tus ajustes se guardan en `~/.local/state/claudito/omarchy.json`.
 

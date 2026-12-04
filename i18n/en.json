@@ -116,5 +116,57 @@
   "day.mode.plan": "Planning",
   "day.mode.create": "Creating",
   "day.mode.work": "Tools",
-  "day.mode.thinking": "Thinking"
+  "day.mode.thinking": "Thinking",
+  "mode.compact": "Tidying up the conversation…",
+  "limit.reached": "Plan limit reached",
+  "limit.backAt": "back at %1",
+  "summary.doneIn": "Done in %1!",
+  "summary.lines": {
+    "one": "+%1 −%2 · %3 file",
+    "other": "+%1 −%2 · %3 files"
+  },
+  "summary.cmds": {
+    "one": "%1 command",
+    "other": "%1 commands"
+  },
+  "summary.errs": {
+    "one": "%1 error",
+    "other": "%1 errors"
+  },
+  "agents": {
+    "one": "%1 subagent",
+    "other": "%1 subagents"
+  },
+  "activity": "Activity",
+  "calendar": "Last 20 weeks",
+  "streak": {
+    "one": "%1 day in a row",
+    "other": "%1 days in a row"
+  },
+  "streakNone": "No streak yet: come back tomorrow",
+  "bestStreak": "best: %1",
+  "dayTip": "%1\n%2 tokens written",
+  "ach.streak7": "A week in a row",
+  "ach.million": "1 M tokens written",
+  "ach.sessions100": "100 sessions",
+  "ach.nightOwl": "Night owl",
+  "ach.nightOwlTip": "A session between 1 and 5 in the morning",
+  "ach.marathon": "3-hour marathon",
+  "look": "Look",
+  "skin": "Colour",
+  "skin.coral": "Coral",
+  "skin.kanagawa": "Kanagawa",
+  "skin.mint": "Mint",
+  "skin.midnight": "Midnight",
+  "skin.accent": "Theme accent",
+  "caption": "Caption",
+  "caption.bubble": "Speech bubble",
+  "caption.classic": "Classic",
+  "captionAuto": "Only when something happens",
+  "captionAutoHint": "Shows the caption for a few seconds, then again when you point at Claudito",
+  "sounds": "Sounds",
+  "soundsHint": "Little 8-bit tunes when Claude needs you or a task ends",
+  "respectQuiet": "Keep quiet with Do not disturb",
+  "respectQuietHint": "No sounds, no notifications and no buddy while notifications are silenced",
+  "buddy.click": "Click a Claudito to go to its session's window"
 }
