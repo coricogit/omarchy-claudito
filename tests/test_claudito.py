@@ -257,7 +257,7 @@ class Watch(unittest.TestCase):
             self.assertEqual((p.returncode, out, err), (0, b"", b""))
             self.assertFalse(os.path.exists(view))
             with open(day, encoding="utf-8") as f:
-                self.assertEqual([s[2:] for s in json.load(f)["spans"]], [["terminal", "proj"]])
+                self.assertEqual([s[2:4] for s in json.load(f)["spans"]], [["terminal", "proj"]])
 
 
 class SessionMode(unittest.TestCase):
@@ -561,10 +561,36 @@ class Day(unittest.TestCase):
     def test_stretches_and_totals(self):
         log = self.run_modes((0, "build", "a"), (60, "build", "a"), (60, "search", "a"),
                              (100, "thinking", "a"), (120, "idle", "a"), (500, "build", "b"))
-        self.assertEqual([s[2:] for s in log["spans"]], [["build", "a"], ["search", "a"], ["build", "b"]])
+        self.assertEqual([s[2:4] for s in log["spans"]], [["build", "a"], ["search", "a"], ["build", "b"]])
         self.assertEqual(log["spans"][1][:2], [self.t + 60, self.t + 100])
         totals = insights.summary(log, self.t + 600)["totals"]
         self.assertEqual(totals, {"build": 61, "search": 40})
+
+    def test_sessions_side_by_side(self):
+        log = None
+        for offset, a_mode, b_mode in ((0, "build", "search"), (60, "build", "search"), (120, "idle", "search"),
+                                       (180, "idle", "idle")):
+            log = insights.track_all(log, self.t + offset, {"A": {"mode": a_mode, "project": "x"},
+                                                           "B": {"mode": b_mode, "project": "y"}})
+        self.assertEqual(sorted((s[4], s[2], s[1] - s[0]) for s in log["spans"]),
+                         [("A", "build", 60), ("B", "search", 120)])
+        day = insights.summary(log, self.t + 200)
+        self.assertEqual(day["totals"], {"build": 60, "search": 120})
+        self.assertEqual(day["seconds"], 120)   # wall time: the overlap counts once
+
+    def test_a_closed_session_stops(self):
+        log = insights.track_all(None, self.t, {"A": {"mode": "build", "project": ""}})
+        log = insights.track_all(log, self.t + 60, {})
+        self.assertEqual(log["open"], {})
+        log = insights.track_all(log, self.t + 600, {"A": {"mode": "build", "project": ""}})
+        self.assertEqual(len(log["spans"]), 2)
+
+    def test_old_log_and_wall_time(self):
+        log = {"date": insights.day_of(self.t), "spans": [[self.t, self.t + 50, "build", "a"]], "open": True}
+        log = insights.track(log, self.t + 60, "build", "a", "S")
+        self.assertEqual(len(log["spans"]), 2)
+        spans = [{"start": 0, "end": 10}, {"start": 5, "end": 20}, {"start": 30, "end": 40}]
+        self.assertEqual(insights.wall_seconds(spans), 30)
 
     def test_short_gap_joins(self):
         log = self.run_modes((0, "build", "a"), (30, "build", "a"), (40, "idle", "a"), (50, "build", "a"))

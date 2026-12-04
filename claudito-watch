@@ -144,7 +144,7 @@ def main():
     written, season, season_at, failed = None, "", 0.0, False
     day = read_day()
     if isinstance(day, dict):
-        day["open"] = False   # whatever ran when the last watcher stopped is over
+        day["open"] = {}   # whatever ran when the last watcher stopped is over
     day_key, day_saved = None, 0.0
     try:
         while alive():
@@ -161,8 +161,9 @@ def main():
                     if out != written:
                         write_view(out)
                         written = out
-                    day = insights.track(day, now, view["mode"], view["project"])
-                    key = (day["date"], len(day["spans"]), day["open"])
+                    if views is not None or not isinstance(day, dict):
+                        day = insights.track_all(day, now, views)
+                    key = (day["date"], len(day["spans"]), tuple(sorted(day["open"])))
                     if key != day_key or (day["open"] and now - day_saved >= DAY_SAVE_SECONDS):
                         try:
                             write_day(day)
