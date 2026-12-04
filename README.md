@@ -33,11 +33,16 @@ widgets.
 - **In the bar**: a tiny Claudito and how much of the 5-hour window you've
   used. It hops while Claude Code works, sweats from 80 % of a plan limit and
   shows an orange **!** when Claude Code is waiting for you. Hover it for both
-  limits and when they reset. Click it for:
+  limits and when they reset. At the pace of the last half hour it also works
+  out when you'll hit 100 % of the 5-hour window: if that comes before it
+  resets, the bar shows the time (`62% → 15:40`) and Claudito starts sweating
+  early. Click it for:
   - your plan and account (email hidden until you click it)
   - plan limits: 5-hour window and week, with when each one resets
   - the current Claude Code session: name, model, project, context used, time,
     lines changed and API-equivalent cost
+  - today's timeline: a strip with what Claude Code did and when, in the
+    color of each hat, and how long it spent on each
   - tokens written/read, replies and sessions for today, 7 and 30 days, a
     14-day chart and the projects and models you use most
   - the settings of the desktop buddy, its seasonal clothes and the

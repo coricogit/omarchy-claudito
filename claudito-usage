@@ -10,15 +10,20 @@ Combines three local sources, all on this machine:
   - ~/.claude/projects/**/*.jsonl transcripts: tokens per day, project and model
     (per-file results are cached by size and mtime in ~/.cache/claudito)
 """
-import datetime as dt
+import sys
+
+sys.dont_write_bytecode = True   # new files in the plugin folder reload the shell
+
+import datetime as dt  # noqa: E402
 import glob
 import json
 import os
 import stat
 import subprocess
-import sys
 import tempfile
 import time
+
+import insights  # noqa: E402
 
 HOME = os.path.expanduser("~")
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
@@ -28,6 +33,8 @@ AUTH_CACHE = os.path.join(CACHE_DIR, "auth.json")
 FILES_CACHE = os.path.join(CACHE_DIR, "transcripts.json")
 CONFIG_DIR = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(HOME, ".claude")
 PROJECTS = os.path.join(CONFIG_DIR, "projects")
+LIMITS = os.path.join(RUNTIME, "claudito", "limits.json")
+TODAY = os.path.join(HOME, ".local", "state", "claudito", "today.json")
 CACHE_VERSION = 3
 DAYS = 30
 
@@ -107,6 +114,16 @@ def live():
         if isinstance(resets, (int, float)) and resets < now:
             pct, resets = 0, None
         limits[key] = {"percent": pct, "resetsAt": resets}
+    five = limits.get("five_hour")
+    if five:
+        samples = read_json(LIMITS, [])
+        samples = insights.record(samples if isinstance(samples, list) else [], now,
+                                  five["percent"], five["resetsAt"])
+        try:
+            write_json(LIMITS, samples)
+        except OSError:
+            pass
+        five["forecast"] = insights.forecast(samples, now, five["percent"], five["resetsAt"])
     ctx = data.get("context_window") or {}
     cost = data.get("cost") or {}
     ws = data.get("workspace") or {}
@@ -278,7 +295,9 @@ def totals(entries):
 
 
 def main():
-    out = {"generated": time.time(), "account": account(), "live": live()}
+    now = time.time()
+    out = {"generated": now, "account": account(), "live": live(),
+           "today": insights.summary(read_json(TODAY), now)}
     out.update(totals(transcripts()))
     json.dump(out, sys.stdout)
 

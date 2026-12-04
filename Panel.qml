@@ -48,7 +48,12 @@ Panel {
   readonly property var week: limits.seven_day || null
   readonly property real fivePct: limitPct(five)
   readonly property real weekPct: limitPct(week)
-  readonly property bool strained: fivePct >= 80 || weekPct >= 80
+  // When the 5-hour window runs out at the pace of the last half hour, from
+  // claudito-usage; null when it isn't climbing or the window has reset.
+  readonly property var fiveForecast: five && five.forecast && typeof five.forecast.at === "number"
+    && limitPct(five) > 0 && five.forecast.at > now ? five.forecast : null
+  readonly property bool runningOut: !!fiveForecast && fiveForecast.beforeReset === true
+  readonly property bool strained: fivePct >= 80 || weekPct >= 80 || runningOut
   readonly property string season: buddySettings.seasonFor(claude.season)
   readonly property string seasonHat: buddySettings.wearHat ? season : ""
   readonly property string seasonOutfit: buddySettings.wearOutfit ? season : ""
@@ -77,6 +82,30 @@ Panel {
     if (!lim || typeof lim.resetsAt !== "number" || lim.resetsAt <= now) return pct
     var fmt = lim.resetsAt - now < 86400 ? "HH:mm" : "ddd HH:mm"
     return pct + " (" + new Date(lim.resetsAt * 1000).toLocaleString(Qt.locale(Commons.I18n.formatLocale), fmt) + ")"
+  }
+
+  function clockText(ts) {
+    var fmt = ts - now < 86400 ? "HH:mm" : "ddd HH:mm"
+    return new Date(ts * 1000).toLocaleString(Qt.locale(Commons.I18n.formatLocale), fmt)
+  }
+
+  function forecastText(f) {
+    if (!f) return ""
+    return strings.t(f.beforeReset ? "forecast.before" : "forecast.after").arg(clockText(f.at))
+  }
+
+  // Colors for today's timeline, one per hat.
+  readonly property var modeColors: ({
+    build: "#F2B33D", terminal: "#5C5A52", search: "#2E5FA8", explore: "#3E9B6E",
+    lead: "#1F3A68", plan: "#7E57C2", create: "#D45D8C", work: "#8A8577", thinking: "#EE7E55"
+  })
+  readonly property var today: usage && usage.today && Array.isArray(usage.today.spans) ? usage.today : null
+  readonly property var todayModes: {
+    if (!today || !today.totals) return []
+    var t = today.totals
+    return Object.keys(t).filter(function(k) { return modeColors[k] !== undefined })
+      .sort(function(a, b) { return t[b] - t[a] })
+      .map(function(k) { return { mode: k, seconds: t[k] } })
   }
 
   function seasonLabel(name) {
@@ -287,6 +316,7 @@ Panel {
     fixedWidth: vertical ? -1 : barRow.implicitWidth + Style.space(12)
     fixedHeight: vertical ? barRow.implicitHeight + Style.space(10) : -1
     tooltipText: strings.t("tooltip").arg(root.limitText(root.five)).arg(root.limitText(root.week))
+      + (root.fiveForecast ? "\n" + root.forecastText(root.fiveForecast) : "")
       + "\n" + claude.label
     onPressed: function(b) { root.toggle() }
 
@@ -327,11 +357,12 @@ Panel {
         visible: root.fivePct >= 0 && !(root.bar && root.bar.vertical)
         anchors.verticalCenter: parent.verticalCenter
         textFormat: Text.PlainText
-        text: root.pctText(root.fivePct)
-        color: root.fivePct >= 80 ? Commons.Color.urgent : root.fg
+        // "62% → 15:40" while the window would run out before it resets.
+        text: root.pctText(root.fivePct) + (root.runningOut ? " → " + root.clockText(root.fiveForecast.at) : "")
+        color: root.fivePct >= 80 || root.runningOut ? Commons.Color.urgent : root.fg
         font.family: root.fontFamily
         font.pixelSize: Style.font.bodySmall
-        font.bold: root.fivePct >= 80
+        font.bold: root.fivePct >= 80 || root.runningOut
         renderType: Text.NativeRendering
       }
     }
@@ -523,7 +554,7 @@ Panel {
               width: parent.width
             }
 
-            LimitRow { visible: !!root.five; label: strings.t("fiveHour"); value: root.fivePct; lim: root.five }
+            LimitRow { visible: !!root.five; label: strings.t("fiveHour"); value: root.fivePct; lim: root.five; forecast: root.fiveForecast }
             LimitRow { visible: !!root.week; label: strings.t("week"); value: root.weekPct; lim: root.week }
 
             PlainLabel {
@@ -613,6 +644,88 @@ Panel {
             spacing: Style.space(10)
 
             PanelSectionHeader { text: strings.t("usage"); foreground: root.fg; fontFamily: root.fontFamily }
+
+            // Today's timeline: a stretch per hat, from the first one to now.
+            PlainLabel {
+              text: root.today && root.today.seconds > 0
+                ? strings.t("day.title").arg(root.fmtDuration(root.today.seconds)) : strings.t("day.none")
+              color: root.today && root.today.seconds > 0 ? root.fg : root.dim
+              font.pixelSize: Style.font.bodySmall
+              font.bold: !!root.today && root.today.seconds > 0
+              width: parent.width
+            }
+
+            Item {
+              id: dayStrip
+              visible: !!root.today && root.today.spans.length > 0
+              readonly property var spans: root.today ? root.today.spans : []
+              readonly property real from: spans.length ? Math.floor(spans[0].start / 3600) * 3600 : 0
+              readonly property real to: spans.length
+                ? Math.max(root.now, spans[spans.length - 1].end, from + 3600) : 1
+              width: parent.width
+              height: Style.space(18)
+
+              Rectangle {
+                anchors.fill: parent
+                color: Commons.Util.alpha(root.fg, 0.08)
+                radius: Math.min(2, Style.cornerRadius)
+              }
+              Repeater {
+                model: dayStrip.spans
+                Rectangle {
+                  required property var modelData
+                  x: dayStrip.width * (modelData.start - dayStrip.from) / (dayStrip.to - dayStrip.from)
+                  width: Math.max(2, dayStrip.width * (modelData.end - modelData.start) / (dayStrip.to - dayStrip.from))
+                  height: dayStrip.height
+                  color: root.modeColors[modelData.mode] || root.dim
+                  MouseArea { id: spanMouse; anchors.fill: parent; hoverEnabled: true }
+                  PanelToolTip {
+                    visible: spanMouse.containsMouse
+                    fontFamily: root.fontFamily
+                    text: strings.t("day.mode." + modelData.mode)
+                      + (modelData.project ? " · " + modelData.project : "")
+                      + "\n" + root.clockText(modelData.start) + "–" + root.clockText(modelData.end)
+                      + " (" + root.fmtDuration(modelData.end - modelData.start) + ")"
+                  }
+                }
+              }
+            }
+
+            Item {
+              visible: dayStrip.visible
+              width: parent.width
+              implicitHeight: dayFrom.implicitHeight
+              PlainLabel { id: dayFrom; text: root.clockText(dayStrip.from); color: root.dim; font.pixelSize: Style.font.caption; anchors.left: parent.left }
+              PlainLabel { text: root.clockText(dayStrip.to); color: root.dim; font.pixelSize: Style.font.caption; anchors.right: parent.right }
+            }
+
+            Grid {
+              id: dayLegend
+              visible: root.todayModes.length > 0
+              width: parent.width
+              columns: 2
+              rowSpacing: Style.space(4)
+              columnSpacing: Style.space(8)
+              Repeater {
+                model: root.todayModes.slice(0, 6)
+                Row {
+                  required property var modelData
+                  width: (dayLegend.width - dayLegend.columnSpacing) / 2
+                  spacing: Style.space(6)
+                  Rectangle {
+                    width: Style.space(8)
+                    height: width
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: root.modeColors[modelData.mode]
+                  }
+                  PlainLabel {
+                    text: strings.t("day.mode." + modelData.mode) + " " + root.fmtDuration(modelData.seconds)
+                    font.pixelSize: Style.font.caption
+                    width: parent.width - Style.space(14)
+                  }
+                }
+              }
+            }
 
             Grid {
               id: periodRow
@@ -929,6 +1042,7 @@ Panel {
     property string label
     property real value: -1
     property var lim
+    property var forecast: null
     width: parent ? parent.width : 0
     spacing: Style.space(4)
 
@@ -950,6 +1064,16 @@ Panel {
       color: root.dim
       font.pixelSize: Style.font.caption
       width: parent.width
+    }
+    PlainLabel {
+      visible: !!limitRow.forecast
+      text: root.forecastText(limitRow.forecast)
+      color: limitRow.forecast && limitRow.forecast.beforeReset ? Commons.Color.urgent : root.dim
+      font.pixelSize: Style.font.caption
+      font.bold: !!limitRow.forecast && limitRow.forecast.beforeReset
+      width: parent.width
+      wrapMode: Text.WordWrap
+      elide: Text.ElideNone
     }
   }
 
