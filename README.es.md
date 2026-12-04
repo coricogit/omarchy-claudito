@@ -34,12 +34,16 @@ para KDE Plasma 6.
 - **En la barra**: un mini Claudito y cuánto llevas de la ventana de 5 horas.
   Da saltitos mientras Claude Code trabaja, suda a partir del 80 % de un límite
   del plan y le sale un **!** naranja cuando Claude Code te está esperando. Al
-  pasar el ratón ves los dos límites y cuándo se reinician. Al hacer clic
-  muestra:
+  pasar el ratón ves los dos límites y cuándo se reinician. Con el ritmo de la
+  última media hora calcula también cuándo llegarás al 100 % de la ventana de
+  5 horas: si es antes del reinicio, la barra muestra la hora (`62% → 15:40`) y
+  Claudito empieza a sudar antes. Al hacer clic muestra:
   - tu plan y tu cuenta (el email queda oculto hasta que haces clic)
   - los límites del plan: ventana de 5 horas y semanal, con cuándo se reinicia cada una
   - la sesión actual de Claude Code: nombre, modelo, proyecto, contexto usado,
     tiempo, líneas cambiadas y coste equivalente en API
+  - la línea del día: una franja con lo que hizo Claude Code y cuándo, con el
+    color de cada sombrero, y cuánto tiempo dedicó a cada cosa
   - tokens escritos y leídos, respuestas y sesiones de hoy, 7 y 30 días, una
     gráfica de 14 días y los proyectos y modelos que más usas
   - un calendario de actividad de las últimas 20 semanas, tu racha de días

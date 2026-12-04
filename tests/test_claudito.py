@@ -19,6 +19,7 @@ sys.path.insert(0, ROOT)
 import activity  # noqa: E402
 import chimes  # noqa: E402
 import focus  # noqa: E402
+import insights  # noqa: E402
 import limits  # noqa: E402
 import seasons  # noqa: E402
 
@@ -223,8 +224,9 @@ class Watch(unittest.TestCase):
     def test_follows_and_cleans_up(self):
         with tempfile.TemporaryDirectory() as d:
             folder = os.path.join(d, "claudito")
-            env = {**os.environ, "XDG_RUNTIME_DIR": d, "CLAUDE_CONFIG_DIR": os.path.join(d, "none")}
+            env = {**os.environ, "XDG_RUNTIME_DIR": d, "CLAUDE_CONFIG_DIR": os.path.join(d, "none"), "HOME": d}
             view = os.path.join(folder, "view.json")
+            day = os.path.join(d, ".local", "state", "claudito", "today.json")
             p = subprocess.Popen([sys.executable, os.path.join(ROOT, "claudito-watch")], env=env,
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             try:
@@ -254,6 +256,8 @@ class Watch(unittest.TestCase):
                 out, err = p.communicate(timeout=10)
             self.assertEqual((p.returncode, out, err), (0, b"", b""))
             self.assertFalse(os.path.exists(view))
+            with open(day, encoding="utf-8") as f:
+                self.assertEqual([s[2:] for s in json.load(f)["spans"]], [["terminal", "proj"]])
 
 
 class SessionMode(unittest.TestCase):
@@ -504,6 +508,77 @@ class Seasons(unittest.TestCase):
                 self.assertTrue(rows)
                 self.assertEqual({len(r) for r in rows}, {26}, season)
                 self.assertLessEqual(set("".join(rows)) - {"."}, colors, season)
+
+
+class Forecast(unittest.TestCase):
+    RESET = NOW + 4 * 3600
+
+    def samples(self, *points):
+        out = []
+        for ago, pct in points:
+            out = insights.record(out, NOW - ago, pct, self.RESET)
+        return out
+
+    def test_before_reset(self):
+        s = self.samples((1200, 10), (600, 16))
+        f = insights.forecast(s, NOW, 22, self.RESET)
+        self.assertAlmostEqual(f["perHour"], 36.0)
+        self.assertAlmostEqual(f["at"], NOW + 78 / 36 * 3600, delta=1)
+        self.assertTrue(f["beforeReset"])
+
+    def test_after_reset(self):
+        s = self.samples((1800, 10))
+        f = insights.forecast(s, NOW, 12, self.RESET)
+        self.assertFalse(f["beforeReset"])
+
+    def test_not_climbing_or_too_little(self):
+        self.assertIsNone(insights.forecast(self.samples((1200, 30)), NOW, 30, self.RESET))
+        self.assertIsNone(insights.forecast(self.samples((60, 10)), NOW, 20, self.RESET))
+        self.assertIsNone(insights.forecast([], NOW, 20, self.RESET))
+        self.assertIsNone(insights.forecast(self.samples((1200, 10)), NOW, 100, self.RESET))
+
+    def test_ignores_the_last_window(self):
+        old = insights.record([], NOW - 1200, 90, NOW - 600)
+        self.assertIsNone(insights.forecast(old, NOW, 5, self.RESET))
+
+    def test_record_drops_old_bad_and_repeated(self):
+        s = [[NOW - 7 * 3600, 1, None], "junk", [NOW - 30, 5, None]]
+        s = insights.record(s, NOW, 5, None)
+        self.assertEqual(s, [[NOW - 30, 5, None]])
+        self.assertEqual(insights.record(s, NOW, None, None), s)
+
+
+class Day(unittest.TestCase):
+    def setUp(self):
+        self.t = time.mktime(dt.datetime(2026, 12, 4, 10, 0).timetuple())
+
+    def run_modes(self, *steps):
+        log = None
+        for offset, mode, project in steps:
+            log = insights.track(log, self.t + offset, mode, project)
+        return log
+
+    def test_stretches_and_totals(self):
+        log = self.run_modes((0, "build", "a"), (60, "build", "a"), (60, "search", "a"),
+                             (100, "thinking", "a"), (120, "idle", "a"), (500, "build", "b"))
+        self.assertEqual([s[2:] for s in log["spans"]], [["build", "a"], ["search", "a"], ["build", "b"]])
+        self.assertEqual(log["spans"][1][:2], [self.t + 60, self.t + 100])
+        totals = insights.summary(log, self.t + 600)["totals"]
+        self.assertEqual(totals, {"build": 61, "search": 40})
+
+    def test_short_gap_joins(self):
+        log = self.run_modes((0, "build", "a"), (30, "build", "a"), (40, "idle", "a"), (50, "build", "a"))
+        self.assertEqual(len(log["spans"]), 1)
+
+    def test_new_day(self):
+        log = self.run_modes((0, "build", "a"))
+        log = insights.track(log, self.t + 86400, "plan", "a")
+        self.assertEqual([s[2] for s in log["spans"]], ["plan"])
+        self.assertEqual(insights.summary(log, self.t)["spans"], [])
+
+    def test_bad_log(self):
+        log = {"date": insights.day_of(self.t), "spans": [[1, "x", "build", "a"], [self.t, self.t + 5, "evil", "a"], "junk"]}
+        self.assertEqual(insights.summary(log, self.t)["spans"], [])
 
 
 class Crowd(unittest.TestCase):

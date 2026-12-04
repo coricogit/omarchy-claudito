@@ -21,6 +21,7 @@ import traceback  # noqa: E402
 import activity  # noqa: E402
 import chimes  # noqa: E402
 import focus  # noqa: E402
+import insights  # noqa: E402
 import limits  # noqa: E402
 import seasons  # noqa: E402
 
@@ -29,6 +30,9 @@ DIR = os.path.join(RUNTIME, "claudito")
 STATE = os.path.join(DIR, "state.json")
 VIEW = os.path.join(DIR, "view.json")
 STATUSLINE = os.path.join(DIR, "statusline.json")
+DAY_DIR = os.path.join(os.path.expanduser("~"), ".local", "state", "claudito")
+DAY_LOG = os.path.join(DAY_DIR, "today.json")
+DAY_SAVE_SECONDS = 30
 POLL_SECONDS = 0.5
 SEASON_SECONDS = 60
 
@@ -50,6 +54,27 @@ def write_view(text):
         with os.fdopen(fd, "w") as f:
             f.write(text)
         os.replace(tmp, VIEW)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def read_day():
+    try:
+        with open(DAY_LOG, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def write_day(log):
+    """Today's timeline, kept across restarts in a folder only we can write."""
+    os.makedirs(DAY_DIR, mode=0o700, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=DAY_DIR, prefix=".today-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(log, f)
+        os.replace(tmp, DAY_LOG)
     except BaseException:
         os.unlink(tmp)
         raise
@@ -117,6 +142,10 @@ def main():
         return lineage[pid]
 
     written, season, season_at, failed = None, "", 0.0, False
+    day = read_day()
+    if isinstance(day, dict):
+        day["open"] = False   # whatever ran when the last watcher stopped is over
+    day_key, day_saved = None, 0.0
     try:
         while alive():
             now = time.time()
@@ -132,6 +161,14 @@ def main():
                     if out != written:
                         write_view(out)
                         written = out
+                    day = insights.track(day, now, view["mode"], view["project"])
+                    key = (day["date"], len(day["spans"]), day["open"])
+                    if key != day_key or (day["open"] and now - day_saved >= DAY_SAVE_SECONDS):
+                        try:
+                            write_day(day)
+                        except OSError:
+                            pass
+                        day_key, day_saved = key, now
                     for kind, v, seconds in told:
                         print(json.dumps({"kind": kind, "tool": v["tool"], "detail": v["detail"],
                                           "project": v["project"], "seconds": seconds,
