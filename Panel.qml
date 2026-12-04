@@ -255,7 +255,7 @@ Panel {
   readonly property var controls: ["period", "buddy", "onTop", "monitor", "corner", "size",
                                    "skin", "caption", "captionAuto",
                                    "season", "wearHat", "wearOutfit", "notifyWaiting", "notifyDone",
-                                   "sounds", "respectQuiet", "web"]
+                                   "sounds", "respectQuiet", "hideInGames", "web"]
 
   function moveCursor(dy) {
     var i = Math.max(0, sections.indexOf(focusSection))
@@ -282,7 +282,7 @@ Panel {
   function activateCursor() {
     if (focusSection === "period") period = selectedIndex
     else if (["buddy", "onTop", "wearHat", "wearOutfit", "notifyWaiting", "notifyDone",
-              "captionAuto", "sounds", "respectQuiet"].indexOf(focusSection) >= 0)
+              "captionAuto", "sounds", "respectQuiet", "hideInGames"].indexOf(focusSection) >= 0)
       buddySettings.set(focusSection, !buddySettings[focusSection])
     else if (focusSection === "skin") buddySettings.set("skin", buddySettings.skins[selectedIndex])
     else if (focusSection === "caption") buddySettings.set("caption", buddySettings.captions[selectedIndex])
@@ -1227,6 +1227,7 @@ Panel {
             SettingToggle { name: "notifyDone"; label: strings.t("notify.onDone"); description: strings.t("notify.onDoneHint") }
             SettingToggle { name: "sounds"; label: strings.t("sounds"); description: strings.t("soundsHint") }
             SettingToggle { name: "respectQuiet"; label: strings.t("respectQuiet"); description: strings.t("respectQuietHint") }
+            SettingToggle { name: "hideInGames"; label: strings.t("hideInGames"); description: strings.t("hideInGamesHint") }
           }
 
           Button {

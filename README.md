@@ -90,6 +90,8 @@ widgets.
   seconds or more ends.
 - **Do not disturb**: while notifications are silenced, Claudito hides and
   makes no sound or notification (you can turn that off in the panel).
+- **Games**: Claudito steps aside on a monitor showing a game, even one that
+  isn't full screen (Omarchy tags game windows; you can turn it off).
 - **Several sessions**: one that needs you shows first, then the ones working,
   then the idle ones.
 

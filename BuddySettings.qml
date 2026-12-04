@@ -37,6 +37,7 @@ Item {
   property bool sounds: false
   // Keep quiet (no sounds, no notifications) while Do not disturb is on.
   property bool respectQuiet: true
+  property bool hideInGames: true
   property bool loaded: false
 
   readonly property string dir: Quickshell.env("HOME") + "/.local/state/claudito"
@@ -60,6 +61,7 @@ Item {
     captionAuto = s.captionAuto === true
     sounds = s.sounds === true
     respectQuiet = s.respectQuiet !== false
+    hideInGames = s.hideInGames !== false
     loaded = true
   }
 
@@ -72,7 +74,8 @@ Item {
     var next = { buddy: buddy, onTop: onTop, corner: corner, size: size, monitor: monitor,
                  season: season, wearHat: wearHat, wearOutfit: wearOutfit,
                  notifyWaiting: notifyWaiting, notifyDone: notifyDone, skin: skin, caption: caption,
-                 captionAuto: captionAuto, sounds: sounds, respectQuiet: respectQuiet }
+                 captionAuto: captionAuto, sounds: sounds, respectQuiet: respectQuiet,
+                 hideInGames: hideInGames }
     next[name] = value
     apply(JSON.stringify(next))
     writer.command = ["sh", "-c", 'mkdir -p -m 700 "$1" && t="$(mktemp "$3.XXXXXX")" && printf "%s\\n" "$2" > "$t" && mv -f "$t" "$3"',

@@ -91,6 +91,9 @@ para KDE Plasma 6.
   de 10 segundos o más.
 - **No molestar**: mientras las notificaciones están silenciadas, Claudito se
   oculta y no suena ni avisa (puedes desactivarlo en el panel).
+- **Juegos**: Claudito se aparta del monitor donde hay un juego, aunque no esté
+  a pantalla completa (Omarchy etiqueta las ventanas de juegos; se puede
+  desactivar).
 - **Varias sesiones**: primero se muestra la que te necesita, después las que
   trabajan y al final las inactivas.
 
