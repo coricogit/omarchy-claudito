@@ -182,22 +182,20 @@ Item {
     } else if (mode !== "oops") hat = Hats.hatFor(mode)
   }
 
-  FileView {
+  // claudito-watch replaces the file atomically and creates it (and its
+  // folder) only once it starts, so it is looked for every 2s until then.
+  LiveFile {
     id: viewFile
     path: root.viewPath
-    watchChanges: true
-    printErrors: false
-    onFileChanged: reload()
-    onLoaded: root.readView(text())
-    onLoadFailed: root.show("sleep", "", root.session)
+    retryInterval: 2000
+    onUpdated: viewFile.exists ? root.readView(viewFile.text) : root.show("sleep", "", root.session)
   }
 
-  // The file is replaced atomically, and may not exist yet, so re-read it on a
-  // short timer as well; the clock is for the limit's reset.
+  // The clock for the limit's reset.
   Timer {
     interval: 1000
     running: true
     repeat: true
-    onTriggered: { viewFile.reload(); root.now = Date.now() / 1000 }
+    onTriggered: root.now = Date.now() / 1000
   }
 }

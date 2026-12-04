@@ -82,21 +82,12 @@ Item {
 
   Process { id: writer }
 
-  FileView {
+  // Shared with the other half of the plugin, which may rewrite it at any
+  // time. Until the first change is saved there is no file, and the defaults
+  // apply.
+  LiveFile {
     id: file
     path: root.path
-    watchChanges: true
-    printErrors: false
-    onFileChanged: reload()
-    onLoaded: root.apply(text())
-    onLoadFailed: root.apply("{}")
-  }
-
-  // The file is replaced atomically, which can drop the watch.
-  Timer {
-    interval: 2000
-    running: true
-    repeat: true
-    onTriggered: file.reload()
+    onUpdated: root.apply(file.text)
   }
 }
