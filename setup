@@ -22,7 +22,8 @@ guarded() { printf '[ -x %s ] && exec %s; true' "$1" "$1"; }
 HOOK_CMD="$(guarded "$TILDE_DIR/claudito-hook")"
 STATUS_CMD="$(guarded "$TILDE_DIR/claudito-statusline")"
 EVENTS=(SessionStart UserPromptSubmit PreToolUse PostToolUse PostToolUseFailure
-        PermissionRequest Notification Stop SessionEnd)
+        PermissionRequest Notification Stop SessionEnd
+        SubagentStart SubagentStop PreCompact)
 
 command -v jq >/dev/null || { echo "Missing: jq" >&2; exit 1; }
 

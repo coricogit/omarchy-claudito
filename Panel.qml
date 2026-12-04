@@ -7,6 +7,7 @@ import qs.Commons
 import qs.Commons as Commons
 
 import "code/mini.js" as Mini
+import "code/skins.js" as Skins
 import "ui"
 
 // Claude usage in the Omarchy bar: a tiny Claudito plus how much of the
@@ -31,7 +32,10 @@ Panel {
   readonly property color fg: root.bar ? root.bar.foreground : Commons.Color.foreground
   readonly property color dim: Qt.darker(fg, 1.4)
   readonly property string fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
-  readonly property color coral: "#EE7E55"
+  // Claudito's body colour, used for the panel's accents too.
+  readonly property var skinColors: Skins.colors(buddySettings.skin, Skins.hexOf(Commons.Color.accent))
+  readonly property color coral: skinColors.front
+  readonly property var act: usage && usage.activity && typeof usage.activity === "object" ? usage.activity : null
 
   property var usage: null
   property bool connected: true
@@ -83,6 +87,15 @@ Panel {
     if (name === "auto" && claude.season)
       return strings.t("season.autoNow").arg(strings.t("season." + claude.season).toLowerCase())
     return strings.t("season." + name)
+  }
+
+  // " · 37/100" on an achievement not reached yet.
+  function progress(a) {
+    var value = Math.max(0, Number(a.value) || 0), goal = Math.max(0, Number(a.goal) || 0)
+    if (a.id === "nightOwl") return ""
+    if (a.id === "marathon") return " · " + fmtDuration(value)
+    if (a.id === "million") return " · " + fmtTokens(value)
+    return " · " + Commons.I18n.formatNumber(Math.floor(value)) + "/" + Commons.I18n.formatNumber(goal)
   }
 
   function pctText(v) { return v < 0 ? "?" : Commons.I18n.formatNumber(Math.round(v)) + "%" }
@@ -211,7 +224,9 @@ Panel {
   readonly property var sections: connected
     ? controls : ["connect"].concat(controls)
   readonly property var controls: ["period", "buddy", "onTop", "monitor", "corner", "size",
-                                   "season", "wearHat", "wearOutfit", "notifyWaiting", "notifyDone", "web"]
+                                   "skin", "caption", "captionAuto",
+                                   "season", "wearHat", "wearOutfit", "notifyWaiting", "notifyDone",
+                                   "sounds", "respectQuiet", "web"]
 
   function moveCursor(dy) {
     var i = Math.max(0, sections.indexOf(focusSection))
@@ -221,20 +236,27 @@ Panel {
     else if (focusSection === "monitor") selectedIndex = Math.max(0, monitorIndex())
     else if (focusSection === "size") selectedIndex = buddySettings.sizes.indexOf(buddySettings.size)
     else if (focusSection === "season") selectedIndex = buddySettings.seasons.indexOf(buddySettings.season)
+    else if (focusSection === "skin") selectedIndex = buddySettings.skins.indexOf(buddySettings.skin)
+    else if (focusSection === "caption") selectedIndex = buddySettings.captions.indexOf(buddySettings.caption)
     else selectedIndex = -1
   }
 
   function moveCursorH(dx) {
     var count = focusSection === "period" ? 3 : focusSection === "corner" ? 4 : focusSection === "size" ? 3
       : focusSection === "season" ? buddySettings.seasons.length
+      : focusSection === "skin" ? buddySettings.skins.length
+      : focusSection === "caption" ? buddySettings.captions.length
       : focusSection === "monitor" ? Quickshell.screens.length + 1 : 0
     if (count > 0) selectedIndex = (Math.max(0, selectedIndex) + dx + count) % count
   }
 
   function activateCursor() {
     if (focusSection === "period") period = selectedIndex
-    else if (["buddy", "onTop", "wearHat", "wearOutfit", "notifyWaiting", "notifyDone"].indexOf(focusSection) >= 0)
+    else if (["buddy", "onTop", "wearHat", "wearOutfit", "notifyWaiting", "notifyDone",
+              "captionAuto", "sounds", "respectQuiet"].indexOf(focusSection) >= 0)
       buddySettings.set(focusSection, !buddySettings[focusSection])
+    else if (focusSection === "skin") buddySettings.set("skin", buddySettings.skins[selectedIndex])
+    else if (focusSection === "caption") buddySettings.set("caption", buddySettings.captions[selectedIndex])
     else if (focusSection === "season") buddySettings.set("season", buddySettings.seasons[selectedIndex])
     else if (focusSection === "corner") buddySettings.set("corner", buddySettings.corners[selectedIndex])
     else if (focusSection === "size") buddySettings.set("size", buddySettings.sizes[selectedIndex])
@@ -309,6 +331,7 @@ Panel {
           badge: claude.mode === "waiting"
           clothes: Mini.clothes(root.seasonHat, root.seasonOutfit)
           headRoom: root.seasonHat ? 3 : 0
+          colors: root.skinColors
           // A one-pixel hop while Claude Code is working.
           y: claude.busy && hop.on && Style.duration(100) > 0 ? -1 : 0
         }
@@ -383,10 +406,12 @@ Panel {
               height: Style.space(70)
               anchors.left: parent.left
               anchors.verticalCenter: parent.verticalCenter
-              mode: claude.mode
-              hat: claude.hat
+              mode: claude.shownMode
+              hat: claude.shownMode === "sleep" ? "nightcap" : claude.hat
               seasonHat: root.seasonHat
               seasonOutfit: root.seasonOutfit
+              colors: root.skinColors
+              limitPercent: claude.limitPct
             }
 
             Column {
@@ -712,6 +737,128 @@ Panel {
             ShareList { rows: root.usage && Array.isArray(root.usage.models) ? root.usage.models : [] }
           }
 
+          // ---------- Activity: calendar, streak, achievements ----------
+          PanelSeparator { visible: !!root.act; foreground: root.fg }
+
+          Column {
+            visible: !!root.act
+            width: parent.width
+            spacing: Style.space(8)
+
+            PanelSectionHeader { text: strings.t("activity"); foreground: root.fg; fontFamily: root.fontFamily }
+
+            Item {
+              width: parent.width
+              height: streakLabel.implicitHeight
+              PlainLabel {
+                id: streakLabel
+                anchors.left: parent.left
+                anchors.right: bestLabel.left
+                anchors.rightMargin: Style.space(8)
+                readonly property int streak: root.act ? Math.max(0, Math.floor(Number(root.act.streak) || 0)) : 0
+                text: streak > 0 ? strings.tn("streak", streak).arg(Commons.I18n.formatNumber(streak)) : strings.t("streakNone")
+                font.bold: streak > 0
+                font.pixelSize: Style.font.bodySmall
+              }
+              PlainLabel {
+                id: bestLabel
+                readonly property int best: root.act ? Math.max(0, Math.floor(Number(root.act.best) || 0)) : 0
+                visible: best > 0
+                anchors.right: parent.right
+                text: strings.t("bestStreak").arg(Commons.I18n.formatNumber(best))
+                color: root.dim
+                font.pixelSize: Style.font.caption
+              }
+            }
+
+            PlainLabel {
+              text: strings.t("calendar")
+              color: root.dim
+              font.pixelSize: Style.font.caption
+              width: parent.width
+            }
+
+            Item {
+              id: calendar
+              readonly property var days: root.act && Array.isArray(root.act.calendar) ? root.act.calendar.slice(-140) : []
+              // Rows are weekdays, Monday on top; the first column may start mid-week.
+              readonly property int offset: days.length ? (new Date(String(days[0].day) + "T12:00:00").getDay() + 6) % 7 : 0
+              readonly property int columns: Math.max(1, Math.ceil((offset + days.length) / 7))
+              readonly property real maxOut: Math.max.apply(null, [1].concat(days.map(function(d) { return Number(d.out) || 0 })))
+              readonly property int gap: 2
+              readonly property int cell: Math.max(4, Math.floor((width - gap * (columns - 1)) / columns))
+              width: parent.width
+              height: 7 * cell + 6 * gap
+
+              function level(out) {
+                out = Number(out) || 0
+                if (out <= 0) return 0
+                return Math.min(4, 1 + Math.floor(3 * Math.sqrt(out / maxOut)))
+              }
+
+              Repeater {
+                model: calendar.days
+                Rectangle {
+                  required property var modelData
+                  required property int index
+                  readonly property int pos: index + calendar.offset
+                  readonly property int lvl: calendar.level(modelData.out)
+                  x: Math.floor(pos / 7) * (calendar.cell + calendar.gap)
+                  y: pos % 7 * (calendar.cell + calendar.gap)
+                  width: calendar.cell
+                  height: calendar.cell
+                  radius: Math.min(2, Style.cornerRadius)
+                  color: lvl === 0 ? Commons.Util.alpha(root.fg, 0.1) : Commons.Util.alpha(root.coral, [0, 0.3, 0.55, 0.8, 1][lvl])
+                  border.width: index === calendar.days.length - 1 ? 1 : 0
+                  border.color: root.fg
+                  MouseArea { id: dayMouse; anchors.fill: parent; hoverEnabled: true }
+                  PanelToolTip {
+                    visible: dayMouse.containsMouse
+                    fontFamily: root.fontFamily
+                    text: strings.t("dayTip")
+                      .arg(new Date(String(modelData.day) + "T12:00:00").toLocaleDateString(Qt.locale(Commons.I18n.formatLocale), "ddd d MMM"))
+                      .arg(root.fmtTokens(Number(modelData.out) || 0))
+                  }
+                }
+              }
+            }
+
+            Flow {
+              width: parent.width
+              spacing: Style.space(6)
+              Repeater {
+                model: root.act && Array.isArray(root.act.achievements) ? root.act.achievements.slice(0, 10) : []
+                Rectangle {
+                  id: badge
+                  required property var modelData
+                  readonly property bool got: modelData.got === true
+                  readonly property string achId: ["streak7", "million", "sessions100", "nightOwl", "marathon"].indexOf(modelData.id) >= 0 ? modelData.id : ""
+                  visible: achId !== ""
+                  width: badgeText.implicitWidth + Style.space(14)
+                  height: badgeText.implicitHeight + Style.space(8)
+                  radius: Math.min(4, Style.cornerRadius)
+                  color: got ? Commons.Util.alpha(root.coral, 0.22) : "transparent"
+                  border.width: got ? 0 : 1
+                  border.color: Commons.Util.alpha(root.fg, 0.25)
+                  PlainLabel {
+                    id: badgeText
+                    anchors.centerIn: parent
+                    text: (badge.got ? "★ " : "") + strings.t("ach." + badge.achId) + (badge.got ? "" : root.progress(badge.modelData))
+                    font.pixelSize: Style.font.caption
+                    font.bold: badge.got
+                    opacity: badge.got ? 1 : 0.6
+                  }
+                  MouseArea { id: badgeMouse; anchors.fill: parent; hoverEnabled: true }
+                  PanelToolTip {
+                    visible: badgeMouse.containsMouse && badge.achId === "nightOwl"
+                    fontFamily: root.fontFamily
+                    text: strings.t("ach.nightOwlTip")
+                  }
+                }
+              }
+            }
+          }
+
           // ---------- Desktop buddy ----------
           PanelSeparator { foreground: root.fg }
 
@@ -837,6 +984,89 @@ Panel {
             }
           }
 
+          // ---------- Look: colour and caption ----------
+          PanelSeparator { foreground: root.fg }
+
+          Column {
+            width: parent.width
+            spacing: Style.space(8)
+
+            PanelSectionHeader { text: strings.t("look"); foreground: root.fg; fontFamily: root.fontFamily }
+
+            PlainLabel {
+              text: strings.t("skin")
+              color: root.dim
+              font.pixelSize: Style.font.caption
+              width: parent.width
+            }
+            Grid {
+              id: skinRow
+              width: parent.width
+              columns: 3
+              spacing: Style.spacing.xs
+              readonly property real cellWidth: (width - spacing * (columns - 1)) / columns
+              Repeater {
+                model: buddySettings.skins
+                OptionPill {
+                  required property string modelData
+                  required property int index
+                  section: "skin"
+                  optionIndex: index
+                  width: skinRow.cellWidth
+                  text: strings.t("skin." + modelData)
+                  active: buddySettings.skin === modelData
+                  onClicked: buddySettings.set("skin", modelData)
+                }
+              }
+            }
+
+            PlainLabel {
+              text: strings.t("caption")
+              color: root.dim
+              font.pixelSize: Style.font.caption
+              width: parent.width
+            }
+            Grid {
+              id: captionRow
+              width: parent.width
+              columns: 2
+              spacing: Style.spacing.xs
+              enabled: buddySettings.buddy
+              opacity: enabled ? 1 : 0.5
+              readonly property real cellWidth: (width - spacing * (columns - 1)) / columns
+              Repeater {
+                model: buddySettings.captions
+                OptionPill {
+                  required property string modelData
+                  required property int index
+                  section: "caption"
+                  optionIndex: index
+                  width: captionRow.cellWidth
+                  text: strings.t("caption." + modelData)
+                  active: buddySettings.caption === modelData
+                  onClicked: buddySettings.set("caption", modelData)
+                }
+              }
+            }
+
+            SettingToggle {
+              name: "captionAuto"
+              enabled: buddySettings.buddy
+              opacity: enabled ? 1 : 0.5
+              label: strings.t("captionAuto")
+              description: strings.t("captionAutoHint")
+            }
+
+            PlainLabel {
+              text: strings.t("buddy.click")
+              color: root.dim
+              font.pixelSize: Style.font.caption
+              width: parent.width
+              wrapMode: Text.WordWrap
+              elide: Text.ElideNone
+            }
+          }
+
           // ---------- Seasonal clothes ----------
           PanelSeparator { foreground: root.fg }
 
@@ -882,6 +1112,8 @@ Panel {
 
             SettingToggle { name: "notifyWaiting"; label: strings.t("notify.onWaiting"); description: strings.t("notify.onWaitingHint") }
             SettingToggle { name: "notifyDone"; label: strings.t("notify.onDone"); description: strings.t("notify.onDoneHint") }
+            SettingToggle { name: "sounds"; label: strings.t("sounds"); description: strings.t("soundsHint") }
+            SettingToggle { name: "respectQuiet"; label: strings.t("respectQuiet"); description: strings.t("respectQuietHint") }
           }
 
           Button {
