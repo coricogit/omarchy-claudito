@@ -175,16 +175,31 @@ Panel {
     onExited: function(code) { if (code !== 0) root.backendError = code === 2 ? "missing" : "failed" }
   }
 
+  // Open, the card refreshes every 5s. Closed, the bar only needs the plan
+  // limits, which change when claudito-statusline rewrites its file, so it
+  // refreshes then (at most every 10s) and otherwise every 5 minutes.
   Timer {
-    interval: root.opened ? 5000 : 30000
+    interval: root.opened ? 5000 : 300000
     running: true
     repeat: true
     triggeredOnStart: true
     onTriggered: { root.now = Date.now() / 1000; root.refresh() }
   }
   Timer {
-    interval: 1000
-    running: root.opened
+    id: statuslineDebounce
+    interval: 10000
+    onTriggered: root.refresh()
+  }
+  LiveFile {
+    path: claude.runtimeDir + "/claudito/statusline.json"
+    retryInterval: 60000
+    onUpdated: if (exists && !root.opened && !statuslineDebounce.running) statuslineDebounce.start()
+  }
+  // The clock limits are judged against: every second while open, every
+  // minute while closed, so a limit that resets clears without a refresh.
+  Timer {
+    interval: root.opened ? 1000 : 60000
+    running: true
     repeat: true
     onTriggered: root.now = Date.now() / 1000
   }
