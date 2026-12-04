@@ -42,20 +42,17 @@ Scope {
   // respectQuiet), Claudito hides and makes no sound or notification.
   property bool dnd: false
   readonly property bool quiet: settings.respectQuiet && dnd
-  FileView {
+  // The daemon replaces quiet.json atomically; LiveFile follows that without
+  // polling, and only looks again every 5 s while the file doesn't exist.
+  LiveFile {
     id: quietFile
     path: Quickshell.env("HOME") + "/.local/state/omarchy/notifications/quiet.json"
-    watchChanges: true
-    printErrors: false
-    onFileChanged: reload()
-    onLoaded: {
+    onUpdated: {
       var q = null
-      try { q = JSON.parse(text()) } catch (e) { q = null }
+      try { q = JSON.parse(quietFile.text) } catch (e) { q = null }
       root.dnd = !!(q && q.dnd === true)
     }
-    onLoadFailed: root.dnd = false
   }
-  Timer { interval: 3000; running: true; repeat: true; onTriggered: quietFile.reload() }
 
   // ---------- What Claude Code is doing ----------
   // claudito-watch works it out for this and the bar widget, and says when
