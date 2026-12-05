@@ -191,10 +191,14 @@ Item {
     onUpdated: viewFile.exists ? root.readView(viewFile.text) : root.show("sleep", "", root.session)
   }
 
-  // The clock for the limit's reset.
+  // The clock for the limit's reset. `now` only decides limitReached, so it
+  // runs only while a limit is reached, waking at the reset (at most a minute
+  // apart, so a suspend can't leave it late), and is set fresh whenever a new
+  // limit arrives.
+  onLimitChanged: root.now = Date.now() / 1000
   Timer {
-    interval: 1000
-    running: true
+    interval: Math.max(1000, Math.min(60000, ((root.limit.resetsAt || 0) - root.now) * 1000 + 500))
+    running: root.limitReached
     repeat: true
     onTriggered: root.now = Date.now() / 1000
   }

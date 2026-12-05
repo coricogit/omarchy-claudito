@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Follows what Claude Code is doing, for the desktop buddy and the bar widget.
 
-Runs while the plugin does, started by Buddy.qml. Twice a second it reads what
-claudito-hook and Claude Code left on disk (see activity.py) and writes what to
-show to $XDG_RUNTIME_DIR/claudito/view.json. Each line it prints is a
+Runs while the plugin does, started by Buddy.qml. It reads what claudito-hook
+and Claude Code left on disk (see activity.py) as soon as it changes, and at
+least twice a second while a session is awake (every few seconds while all of
+them sleep), and writes what to show to $XDG_RUNTIME_DIR/claudito/view.json. Each line it prints is a
 notification to send, as JSON.
 """
 import sys
@@ -17,6 +18,7 @@ import signal  # noqa: E402
 import tempfile  # noqa: E402
 import time  # noqa: E402
 import traceback  # noqa: E402
+import wake  # noqa: E402
 
 import activity  # noqa: E402
 import chimes  # noqa: E402
@@ -34,6 +36,7 @@ DAY_DIR = os.path.join(os.path.expanduser("~"), ".local", "state", "claudito")
 DAY_LOG = os.path.join(DAY_DIR, "today.json")
 DAY_SAVE_SECONDS = 30
 POLL_SECONDS = 0.5
+ASLEEP_SECONDS = 5   # every session asleep: only a change on disk wakes one
 SEASON_SECONDS = 60
 
 
@@ -131,6 +134,12 @@ def main():
     except OSError:
         traceback.print_exc()
     lineage = {}   # pid -> its ancestors, which don't change while it runs
+    sessions = activity.sessions_dir()
+    # What wakes it: the hook's state, the status line's limits and Claude
+    # Code's session files; not the files it writes itself.
+    watch = wake.Watch([DIR, sessions], want=lambda folder, name: (
+        name in ("state.json", "statusline.json") if folder == DIR else name.endswith(".json")))
+    asleep = False
 
     def pids(pid):
         if not pid:
@@ -155,6 +164,8 @@ def main():
                 text = read_state()
                 if text is not None:
                     view, views = tracker.update(text, activity.read_registry(), now)
+                    asleep = views is not None and view["mode"] == "sleep" \
+                        and all(v["mode"] == "sleep" for v in views.values())
                     told = notifier.update(views, now) if views is not None else []
                     heard = sounds.update(views, now) if views is not None else []
                     out = build_view(view, views, season, limits.read(STATUSLINE, now), pids)
@@ -182,7 +193,7 @@ def main():
                 if not failed:
                     failed = True
                     traceback.print_exc()
-            time.sleep(POLL_SECONDS)
+            watch.wait(ASLEEP_SECONDS if asleep else POLL_SECONDS)
     finally:
         try:
             os.unlink(VIEW)   # nobody keeps it up to date any more

@@ -22,6 +22,7 @@ import focus  # noqa: E402
 import insights  # noqa: E402
 import limits  # noqa: E402
 import seasons  # noqa: E402
+import wake  # noqa: E402
 
 HOOK = os.path.join(ROOT, "claudito-hook")
 NOW = 1_000_000.0
@@ -218,6 +219,45 @@ class StatusLine(unittest.TestCase):
             self.assertEqual(os.listdir(folder), ["statusline.json"])
             with open(os.path.join(folder, "statusline.json"), encoding="utf-8") as f:
                 self.assertEqual(len(json.load(f)["pad"]), 50_000)
+
+
+class Wake(unittest.TestCase):
+    def timed(self, w, timeout, during=None):
+        start = time.monotonic()
+        if during:
+            import threading
+            threading.Timer(0.1, during).start()
+        w.wait(timeout)
+        return time.monotonic() - start
+
+    def test_wakes_for_wanted_files_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            w = wake.Watch([d], want=lambda folder, name: name == "state.json")
+            self.assertTrue(w.live)
+
+            def write(name):
+                tmp = os.path.join(d, ".tmp")
+                with open(tmp, "w") as f:
+                    f.write("x")
+                os.replace(tmp, os.path.join(d, name))
+
+            self.assertLess(self.timed(w, 5, lambda: write("state.json")), 2)
+            self.assertGreaterEqual(self.timed(w, 0.4, lambda: write("view.json")), 0.4)
+
+    def test_poke_and_timeout(self):
+        with tempfile.TemporaryDirectory() as d:
+            w = wake.Watch([d])
+            self.assertLess(self.timed(w, 5, w.poke), 2)
+            self.assertGreaterEqual(self.timed(w, 0.2), 0.2)
+
+    def test_folder_that_shows_up_later(self):
+        with tempfile.TemporaryDirectory() as d:
+            later = os.path.join(d, "later")
+            w = wake.Watch([later], missing=0.2)
+            self.assertLess(self.timed(w, 5), 1)   # missing: short waits until it exists
+            os.mkdir(later)
+            w.wait(0)
+            self.assertLess(self.timed(w, 5, lambda: open(os.path.join(later, "a"), "w").close()), 2)
 
 
 class Watch(unittest.TestCase):
