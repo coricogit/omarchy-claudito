@@ -170,5 +170,10 @@
   "respectQuietHint": "Sin sonidos, avisos ni Claudito mientras las notificaciones están silenciadas",
   "buddy.click": "Pulsa un Claudito para ir a la ventana de su sesión",
   "hideInGames": "Esconderse en juegos",
-  "hideInGamesHint": "Se aparta del monitor donde hay un juego, aunque no esté a pantalla completa"
+  "hideInGamesHint": "Se aparta del monitor donde hay un juego, aunque no esté a pantalla completa",
+  "notify.onLimit": "Antes de llegar al límite",
+  "notify.onLimitHint": "Una vez por ventana de 5 horas: cuando al ritmo actual llegarías antes de que se reinicie, o al 90 %",
+  "notify.limit": "Te acercas al límite de 5 horas de Claude",
+  "notify.limitPace": "A este ritmo llegarás a las %1, antes de que se reinicie a las %2.",
+  "notify.limitPct": "%1 % usado. Se reinicia a las %2."
 }

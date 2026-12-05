@@ -32,6 +32,8 @@ DIR = os.path.join(RUNTIME, "claudito")
 STATE = os.path.join(DIR, "state.json")
 VIEW = os.path.join(DIR, "view.json")
 STATUSLINE = os.path.join(DIR, "statusline.json")
+LIMITS = os.path.join(DIR, "limits.json")          # claudito-usage's samples of the 5-hour limit
+WARNED = os.path.join(DIR, "limit-warned.json")    # the window last warned about
 DAY_DIR = os.path.join(os.path.expanduser("~"), ".local", "state", "claudito")
 DAY_LOG = os.path.join(DAY_DIR, "today.json")
 DAY_SAVE_SECONDS = 30
@@ -89,7 +91,26 @@ def trimmed(v, pids):
             "project": v["project"], "resume": v["resume"], "pids": pids(v["pid"])}
 
 
-def build_view(view, views, season, limit, pids):
+def read_json(path, default):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def write_private(path, data):
+    fd, tmp = tempfile.mkstemp(dir=DIR, prefix=".claudito-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def build_view(view, views, season, limit, pids, limit_warn=0):
     """The text of view.json: the session shown, the other awake ones beside
     it, its subagents, the summary of its last turn and the plan limit."""
     others, more = activity.crowd(views or {}, view)
@@ -98,7 +119,9 @@ def build_view(view, views, season, limit, pids):
            "agents": [{k: a[k] for k in ("id", "mode", "detail", "type")} for a in view.get("agents") or []],
            "stats": view.get("stats") or {},
            "others": [trimmed(v, pids) for v in others], "more": more,
-           "limit": limit}
+           "limit": limit,
+           # The 5-hour window last warned about, for corico.keyboard's alert.
+           "limitWarn": limit_warn}
     return json.dumps(out)
 
 
@@ -151,6 +174,11 @@ def main():
         return lineage[pid]
 
     written, season, season_at, failed = None, "", 0.0, False
+    # The 5-hour limit's pace, from what claudito-usage saw before this started.
+    pace = read_json(LIMITS, [])
+    pace = pace if isinstance(pace, list) else []
+    last_warned = read_json(WARNED, {})
+    warned = last_warned.get("resetsAt") if isinstance(last_warned, dict) else None
     day = read_day()
     if isinstance(day, dict):
         day["open"] = {}   # whatever ran when the last watcher stopped is over
@@ -168,7 +196,20 @@ def main():
                         and all(v["mode"] == "sleep" for v in views.values())
                     told = notifier.update(views, now) if views is not None else []
                     heard = sounds.update(views, now) if views is not None else []
-                    out = build_view(view, views, season, limits.read(STATUSLINE, now), pids)
+                    status = limits.load(STATUSLINE)
+                    five = limits.five_hour(status, now)
+                    if five:
+                        pace = insights.record(pace, now, *five)
+                        warn = insights.limit_warning(pace, now, five[0], five[1], warned)
+                        if warn:
+                            warned = warn["resetsAt"]
+                            try:
+                                write_private(WARNED, {"resetsAt": warned})
+                            except OSError:
+                                pass
+                            print(json.dumps({"kind": "limit", **warn}), flush=True)
+                    out = build_view(view, views, season, limits.closest(limits.rows(status, now)), pids,
+                                     warned or 0)
                     if out != written:
                         write_view(out)
                         written = out

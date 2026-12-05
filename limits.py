@@ -33,9 +33,24 @@ def closest(limit_rows):
     return {"pct": pct, "resetsAt": at or 0}
 
 
-def read(path, now):
+def load(path):
+    """What the status line last reported, or None."""
     try:
         with open(path, encoding="utf-8") as f:
-            return closest(rows(json.load(f), now))
+            return json.load(f)
     except (OSError, ValueError):
-        return {}
+        return None
+
+
+def five_hour(statusline, now):
+    """(percent, when it resets) of the 5-hour window, or None. A window that
+    has reset since the report counts as 0."""
+    limits = statusline.get("rate_limits") if isinstance(statusline, dict) else None
+    lim = limits.get("five_hour") if isinstance(limits, dict) else None
+    if not isinstance(lim, dict):
+        return None
+    return next(iter(rows({"rate_limits": {"five_hour": lim}}, now)), None)
+
+
+def read(path, now):
+    return closest(rows(load(path), now))

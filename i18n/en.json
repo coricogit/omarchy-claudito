@@ -170,5 +170,10 @@
   "respectQuietHint": "No sounds, no notifications and no buddy while notifications are silenced",
   "buddy.click": "Click a Claudito to go to its session's window",
   "hideInGames": "Hide in games",
-  "hideInGamesHint": "Out of the way on a monitor showing a game, even when it isn't full screen"
+  "hideInGamesHint": "Out of the way on a monitor showing a game, even when it isn't full screen",
+  "notify.onLimit": "Before you hit the limit",
+  "notify.onLimitHint": "Once per 5-hour window: when the pace would reach it before it resets, or at 90 %",
+  "notify.limit": "Claude's 5-hour limit is close",
+  "notify.limitPace": "At this pace you'll hit it at %1, before it resets at %2.",
+  "notify.limitPct": "%1 % used. It resets at %2."
 }

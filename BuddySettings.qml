@@ -27,6 +27,7 @@ Item {
   property bool wearOutfit: true
   property bool notifyWaiting: true
   property bool notifyDone: true
+  property bool notifyLimit: true
   // Body colour: one of skins ("accent" follows the Omarchy theme).
   property string skin: "coral"
   // A speech bubble over its head, or the classic caption under it; shown
@@ -56,6 +57,7 @@ Item {
     wearOutfit = s.wearOutfit !== false
     notifyWaiting = s.notifyWaiting !== false
     notifyDone = s.notifyDone !== false
+    notifyLimit = s.notifyLimit !== false
     skin = skins.indexOf(s.skin) >= 0 ? s.skin : "coral"
     caption = captions.indexOf(s.caption) >= 0 ? s.caption : "bubble"
     captionAuto = s.captionAuto === true
@@ -73,7 +75,7 @@ Item {
   function set(name, value) {
     var next = { buddy: buddy, onTop: onTop, corner: corner, size: size, monitor: monitor,
                  season: season, wearHat: wearHat, wearOutfit: wearOutfit,
-                 notifyWaiting: notifyWaiting, notifyDone: notifyDone, skin: skin, caption: caption,
+                 notifyWaiting: notifyWaiting, notifyDone: notifyDone, notifyLimit: notifyLimit, skin: skin, caption: caption,
                  captionAuto: captionAuto, sounds: sounds, respectQuiet: respectQuiet,
                  hideInGames: hideInGames }
     next[name] = value

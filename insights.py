@@ -54,6 +54,27 @@ def forecast(samples, now, pct, resets):
     }
 
 
+# ---------- Warning before the limit ----------
+
+WARN_AHEAD_SECONDS = 45 * 60   # warn when the pace reaches 100 % this soon, before the reset
+WARN_PERCENT = 90              # or once this much is used, whatever the pace
+
+
+def limit_warning(samples, now, pct, resets, warned):
+    """{"pct", "at", "resetsAt"} to warn about the 5-hour limit now, or None.
+    Once per window: warned is the resetsAt of the last window warned about.
+    "at" is when the pace reaches 100 %, or None when it's the 90 % that warns."""
+    if not isinstance(pct, (int, float)) or pct >= 100 or not isinstance(resets, (int, float)):
+        return None
+    if isinstance(warned, (int, float)) and abs(warned - resets) <= SAME_WINDOW_SECONDS:
+        return None
+    f = forecast(samples, now, pct, resets)
+    soon = f is not None and f["beforeReset"] and f["at"] - now <= WARN_AHEAD_SECONDS
+    if not soon and pct < WARN_PERCENT:
+        return None
+    return {"pct": pct, "at": f["at"] if soon else None, "resetsAt": resets}
+
+
 # ---------- Today's timeline ----------
 
 # Modes worth a stretch on the timeline; "thinking" counts with the hat it

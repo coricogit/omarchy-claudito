@@ -260,7 +260,86 @@ class Wake(unittest.TestCase):
             self.assertLess(self.timed(w, 5, lambda: open(os.path.join(later, "a"), "w").close()), 2)
 
 
+class LimitWarning(unittest.TestCase):
+    RESET = NOW + 2 * 3600
+
+    def samples(self, *points):
+        out = []
+        for ago, pct in points:
+            out = insights.record(out, NOW - ago, pct, self.RESET)
+        return out
+
+    def test_pace_reaching_it_soon_warns_with_the_time(self):
+        s = self.samples((1200, 50), (600, 60))   # 60 %/hour: 100 % in 30 min
+        w = insights.limit_warning(s, NOW, 70, self.RESET, None)
+        self.assertAlmostEqual(w["at"], NOW + 30 * 60, delta=1)
+        self.assertEqual((w["pct"], w["resetsAt"]), (70, self.RESET))
+
+    def test_slow_pace_waits_for_90(self):
+        s = self.samples((1200, 50), (600, 51))
+        self.assertIsNone(insights.limit_warning(s, NOW, 52, self.RESET, None))
+        w = insights.limit_warning([], NOW, 91, self.RESET, None)
+        self.assertEqual((w["pct"], w["at"]), (91, None))
+
+    def test_once_per_window(self):
+        self.assertIsNone(insights.limit_warning([], NOW, 95, self.RESET, self.RESET + 30))
+        self.assertIsNotNone(insights.limit_warning([], NOW, 95, self.RESET, self.RESET - 5 * 3600))
+
+    def test_nothing_to_warn_about(self):
+        self.assertIsNone(insights.limit_warning([], NOW, 100, self.RESET, None))   # already there
+        self.assertIsNone(insights.limit_warning([], NOW, 95, None, None))
+        self.assertIsNone(insights.limit_warning([], NOW, None, self.RESET, None))
+
+    def test_five_hour_from_the_status_line(self):
+        data = {"rate_limits": {"five_hour": {"used_percentage": 42, "resets_at": NOW + 60},
+                                "seven_day": {"used_percentage": 90, "resets_at": NOW + 600}}}
+        self.assertEqual(limits.five_hour(data, NOW), (42.0, NOW + 60))
+        self.assertEqual(limits.five_hour(data, NOW + 120), (0, None))   # it reset since
+        self.assertIsNone(limits.five_hour({"rate_limits": {}}, NOW))
+        self.assertIsNone(limits.five_hour(None, NOW))
+
+
 class Watch(unittest.TestCase):
+    def test_warns_once_before_the_limit(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = os.path.join(d, "claudito")
+            os.makedirs(folder, mode=0o700)
+            env = {**os.environ, "XDG_RUNTIME_DIR": d, "CLAUDE_CONFIG_DIR": os.path.join(d, "none"), "HOME": d}
+            resets = time.time() + 3600
+
+            def report(pct):
+                tmp = os.path.join(folder, ".s.tmp")
+                with open(tmp, "w") as f:
+                    json.dump({"rate_limits": {"five_hour": {"used_percentage": pct, "resets_at": resets}}}, f)
+                os.replace(tmp, os.path.join(folder, "statusline.json"))
+
+            def view():
+                try:
+                    with open(os.path.join(folder, "view.json"), encoding="utf-8") as f:
+                        return json.load(f)
+                except (OSError, ValueError):
+                    return {}
+
+            report(92)
+            p = subprocess.Popen([sys.executable, os.path.join(ROOT, "claudito-watch")], env=env,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                for _ in range(50):
+                    if view().get("limitWarn"):
+                        break
+                    time.sleep(0.1)
+                self.assertAlmostEqual(view()["limitWarn"], resets, delta=1)
+                report(95)   # same window: no second warning
+                time.sleep(1)
+            finally:
+                p.terminate()
+                out, err = p.communicate(timeout=10)
+            lines = [json.loads(l) for l in out.decode().splitlines()]
+            self.assertEqual([(l["kind"], l["pct"], l["at"]) for l in lines], [("limit", 92.0, None)])
+            self.assertEqual(err, b"")
+            with open(os.path.join(folder, "limit-warned.json"), encoding="utf-8") as f:
+                self.assertAlmostEqual(json.load(f)["resetsAt"], resets, delta=1)
+
     def test_follows_and_cleans_up(self):
         with tempfile.TemporaryDirectory() as d:
             folder = os.path.join(d, "claudito")

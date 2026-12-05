@@ -87,6 +87,10 @@ Scope {
         Quickshell.execDetached(["pw-play", claude.runtimeDir + "/claudito/sound-" + n.sound + ".wav"])
       return
     }
+    if (n.kind === "limit") {
+      if (settings.notifyLimit) root.notifyLimit(n)
+      return
+    }
     if (n.kind !== "waiting" && n.kind !== "done") return
     var waiting = n.kind === "waiting"
     if (!(waiting ? settings.notifyWaiting : settings.notifyDone)) return
@@ -105,6 +109,23 @@ Scope {
     // being transient, also out of the history.
     Quickshell.execDetached(["omarchy-notification-send", "--app-name", "Claudito", "-g", "󰚩",
                              "-u", "low", "-t", "5000", "--transient", title, Plain.plain(text)])
+  }
+
+  // Once per 5-hour window: when the pace would reach the limit before it
+  // resets, or at 90 %. Normal urgency, and kept in the history.
+  function notifyLimit(n) {
+    var hhmm = function(t) {
+      return new Date(t * 1000).toLocaleTimeString(Qt.locale(Commons.I18n.formatLocale), "HH:mm")
+    }
+    var pct = Math.max(0, Math.min(100, Math.round(Number(n.pct) || 0)))
+    var resets = Number(n.resetsAt) || 0
+    var at = Number(n.at) || 0
+    if (resets <= 0) return
+    var text = at > 0
+      ? strings.t("notify.limitPace").arg(hhmm(at)).arg(hhmm(resets))
+      : strings.t("notify.limitPct").arg(Commons.I18n.formatNumber(pct)).arg(hhmm(resets))
+    Quickshell.execDetached(["omarchy-notification-send", "--app-name", "Claudito", "-g", "󰚩",
+                             "-u", "normal", strings.t("notify.limit"), text])
   }
 
   // ---------- Going to a session's window ----------
