@@ -14,6 +14,9 @@ Column {
   property real value: -1
   property var lim
   property var forecast: null
+  // {expected, ahead, perDay} against an even pace, for the weekly limit.
+  property var pace: null
+  readonly property bool ahead: !!pace && value >= 25 && pace.ahead >= 10
   width: parent ? parent.width : 0
   spacing: Style.space(4)
 
@@ -30,13 +33,38 @@ Column {
       anchors.right: parent.right
     }
   }
-  Meter { plugin: limitRow.plugin; value: Math.max(0, limitRow.value) }
+  Meter {
+    id: meter
+    plugin: limitRow.plugin
+    value: Math.max(0, limitRow.value)
+    // Where an even pace would be by now.
+    Rectangle {
+      visible: !!limitRow.pace
+      x: limitRow.pace ? Math.round(meter.width * Math.max(0, Math.min(100, limitRow.pace.expected)) / 100) - width / 2 : 0
+      y: -Style.space(3)
+      width: Math.max(2, Style.space(2))
+      height: meter.height + Style.space(6)
+      color: limitRow.ahead ? Commons.Color.urgent : limitRow.plugin.fg
+      opacity: limitRow.ahead ? 1 : 0.55
+    }
+  }
   PlainLabel {
     plugin: limitRow.plugin
     text: limitRow.plugin.resetText(limitRow.lim)
     color: limitRow.plugin.dim
     font.pixelSize: Style.font.caption
     width: parent.width
+  }
+  PlainLabel {
+    plugin: limitRow.plugin
+    visible: !!limitRow.pace
+    text: limitRow.plugin.paceText(limitRow.pace)
+    color: limitRow.ahead ? Commons.Color.urgent : limitRow.plugin.dim
+    font.pixelSize: Style.font.caption
+    font.bold: limitRow.ahead
+    width: parent.width
+    wrapMode: Text.WordWrap
+    elide: Text.ElideNone
   }
   PlainLabel {
     plugin: limitRow.plugin

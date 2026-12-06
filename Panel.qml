@@ -61,7 +61,17 @@ Panel {
   readonly property var fiveForecast: five && five.forecast && typeof five.forecast.at === "number"
     && limitPct(five) > 0 && five.forecast.at > now ? five.forecast : null
   readonly property bool runningOut: !!fiveForecast && fiveForecast.beforeReset === true
-  readonly property bool strained: fivePct >= 80 || weekPct >= 80 || runningOut
+  // The week against an even pace to its reset (as insights.week_pace works
+  // it out): {expected, ahead, perDay}, or null without a reset to go by.
+  readonly property var weekPace: {
+    if (!week || typeof week.resetsAt !== "number" || week.resetsAt <= now || weekPct < 0) return null
+    var span = 7 * 86400, left = Math.min(span, week.resetsAt - now)
+    var expected = 100 * (1 - left / span)
+    return { expected: expected, ahead: weekPct - expected,
+             perDay: Math.max(0, 100 - weekPct) / Math.max(left / 86400, 1 / 24) }
+  }
+  readonly property bool weekAhead: !!weekPace && weekPct >= 25 && weekPace.ahead >= 10
+  readonly property bool strained: fivePct >= 80 || weekPct >= 80 || runningOut || weekAhead
   readonly property string season: buddySettings.seasonFor(claude.season)
   readonly property string seasonHat: buddySettings.wearHat ? season : ""
   readonly property string seasonOutfit: buddySettings.wearOutfit ? season : ""
@@ -95,6 +105,14 @@ Panel {
   function clockText(ts) {
     var fmt = ts - now < 86400 ? "HH:mm" : "ddd HH:mm"
     return new Date(ts * 1000).toLocaleString(Qt.locale(Commons.I18n.formatLocale), fmt)
+  }
+
+  function paceText(p) {
+    if (!p) return ""
+    var perDay = strings.t("pace.perDay").arg(Commons.I18n.formatNumber(Math.round(p.perDay)))
+    var pts = Commons.I18n.formatNumber(Math.abs(Math.round(p.ahead)))
+    if (Math.abs(p.ahead) < 2) return perDay + " · " + strings.t("pace.even")
+    return perDay + " · " + strings.t(p.ahead > 0 ? "pace.over" : "pace.under").arg(pts)
   }
 
   function forecastText(f) {

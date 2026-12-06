@@ -179,6 +179,7 @@ def main():
     pace = pace if isinstance(pace, list) else []
     last_warned = read_json(WARNED, {})
     warned = last_warned.get("resetsAt") if isinstance(last_warned, dict) else None
+    week_warned = last_warned.get("weekResetsAt") if isinstance(last_warned, dict) else None
     day = read_day()
     if isinstance(day, dict):
         day["open"] = {}   # whatever ran when the last watcher stopped is over
@@ -204,10 +205,20 @@ def main():
                         if warn:
                             warned = warn["resetsAt"]
                             try:
-                                write_private(WARNED, {"resetsAt": warned})
+                                write_private(WARNED, {"resetsAt": warned, "weekResetsAt": week_warned})
                             except OSError:
                                 pass
                             print(json.dumps({"kind": "limit", **warn}), flush=True)
+                    week = limits.seven_day(status, now)
+                    if week:
+                        warn = insights.week_warning(week[0], week[1], now, week_warned)
+                        if warn:
+                            week_warned = warn["resetsAt"]
+                            try:
+                                write_private(WARNED, {"resetsAt": warned, "weekResetsAt": week_warned})
+                            except OSError:
+                                pass
+                            print(json.dumps({"kind": "weekLimit", **warn}), flush=True)
                     out = build_view(view, views, season, limits.closest(limits.rows(status, now)), pids,
                                      warned or 0)
                     if out != written:

@@ -299,6 +299,33 @@ class LimitWarning(unittest.TestCase):
         self.assertIsNone(limits.five_hour(None, NOW))
 
 
+class WeekPace(unittest.TestCase):
+    def test_even_pace_halfway(self):
+        p = insights.week_pace(50, NOW + 3.5 * 86400, NOW)
+        self.assertEqual((p["expected"], p["ahead"], p["daysLeft"]), (50.0, 0.0, 3.5))
+        self.assertAlmostEqual(p["perDay"], 50 / 3.5, places=1)
+
+    def test_ahead_warns_once_per_week(self):
+        reset = NOW + 3.5 * 86400
+        w = insights.week_warning(62, reset, NOW, None)
+        self.assertEqual((w["pct"], w["ahead"], w["resetsAt"]), (62, 12.0, reset))
+        self.assertIsNone(insights.week_warning(62, reset, NOW, reset + 30))
+        self.assertIsNone(insights.week_warning(55, reset, NOW, None))    # only 5 points over
+        self.assertIsNone(insights.week_warning(20, NOW + 6.5 * 86400, NOW, None))   # too early to tell
+
+    def test_nothing_to_go_by(self):
+        self.assertIsNone(insights.week_pace(50, None, NOW))
+        self.assertIsNone(insights.week_pace(50, NOW - 1, NOW))
+        self.assertIsNone(insights.week_pace(None, NOW + 60, NOW))
+        self.assertIsNone(insights.week_warning(100, NOW + 86400, NOW, None))
+        self.assertEqual(insights.week_pace(100, NOW + 86400, NOW)["perDay"], 0.0)
+
+    def test_seven_day_from_the_status_line(self):
+        data = {"rate_limits": {"seven_day": {"used_percentage": 90, "resets_at": NOW + 600}}}
+        self.assertEqual(limits.seven_day(data, NOW), (90.0, NOW + 600))
+        self.assertIsNone(limits.seven_day({}, NOW))
+
+
 class Watch(unittest.TestCase):
     def test_warns_once_before_the_limit(self):
         with tempfile.TemporaryDirectory() as d:

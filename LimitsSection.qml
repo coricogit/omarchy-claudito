@@ -28,7 +28,7 @@ Column {
   }
 
   LimitRow { plugin: part.plugin; visible: !!part.plugin.five; label: part.strings.t("fiveHour"); value: part.plugin.fivePct; lim: part.plugin.five; forecast: part.plugin.fiveForecast }
-  LimitRow { plugin: part.plugin; visible: !!part.plugin.week; label: part.strings.t("week"); value: part.plugin.weekPct; lim: part.plugin.week }
+  LimitRow { plugin: part.plugin; visible: !!part.plugin.week; label: part.strings.t("week"); value: part.plugin.weekPct; lim: part.plugin.week; pace: part.plugin.weekPace }
 
   PlainLabel {
     plugin: part.plugin

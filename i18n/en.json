@@ -172,8 +172,21 @@
   "hideInGames": "Hide in games",
   "hideInGamesHint": "Out of the way on a monitor showing a game, even when it isn't full screen",
   "notify.onLimit": "Before you hit the limit",
-  "notify.onLimitHint": "Once per 5-hour window: when the pace would reach it before it resets, or at 90 %",
+  "notify.onLimitHint": "Once per 5-hour window: when the pace would reach it before it resets, or at 90 %. And once a week, when the week goes 10 points over an even pace",
   "notify.limit": "Claude's 5-hour limit is close",
   "notify.limitPace": "At this pace you'll hit it at %1, before it resets at %2.",
-  "notify.limitPct": "%1 % used. It resets at %2."
+  "notify.limitPct": "%1 % used. It resets at %2.",
+  "ask.build": "Wants to edit",
+  "ask.terminal": "Wants to run",
+  "ask.search": "Wants to read",
+  "ask.explore": "Wants to go online",
+  "ask.lead": "Wants to start an agent",
+  "ask.create": "Wants to create",
+  "ask.tool": "Wants to use %1",
+  "pace.perDay": "To last until the reset: ~%1 % a day",
+  "pace.even": "on pace",
+  "pace.over": "%1 pts over the pace",
+  "pace.under": "%1 pts under the pace",
+  "notify.week": "The week is going fast",
+  "notify.weekText": "%1 % used, %2 points over an even pace. To last until %3: about %4 % a day."
 }

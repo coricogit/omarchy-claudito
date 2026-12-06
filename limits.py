@@ -54,3 +54,13 @@ def five_hour(statusline, now):
 
 def read(path, now):
     return closest(rows(load(path), now))
+
+
+def seven_day(statusline, now):
+    """(percent, when it resets) of the weekly limit, or None. A window that
+    has reset since the report counts as 0."""
+    limits = statusline.get("rate_limits") if isinstance(statusline, dict) else None
+    lim = limits.get("seven_day") if isinstance(limits, dict) else None
+    if not isinstance(lim, dict):
+        return None
+    return next(iter(rows({"rate_limits": {"seven_day": lim}}, now)), None)

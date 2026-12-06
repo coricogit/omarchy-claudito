@@ -24,7 +24,7 @@ widgets.
 | Planning / tracking tasks | Wizard hat | Sparkles |
 | Making artifacts, skills, MCP calls | Beret | Paints |
 | Tidying up the conversation (compacting) | — | Squashes a box of papers |
-| Waiting for your permission or answer | (keeps its hat) | Waves, "!" bubble |
+| Waiting for your permission or answer | (keeps its hat) | Waves, "!" bubble with what it wants to do ("Wants to run" and the command) |
 | A tool failed | — | Sweat drop |
 | Finished | Party hat | Jumps with stars |
 | Nothing going on for 10 min | Nightcap | Zzz |
@@ -40,6 +40,9 @@ widgets.
   early. Click it for:
   - your plan and account (email hidden until you click it)
   - plan limits: 5-hour window and week, with when each one resets
+  - the week's pace: a mark shows where an even pace to the reset would be, and
+    under it how much you can spend a day and whether you are over or under.
+    10 points over (past 25 %), Claudito sweats and tells you once that week
   - the current Claude Code session: name, model, project, context used, time,
     lines changed and API-equivalent cost
   - today's timeline: a strip with what Claude Code did and when, in the

@@ -91,6 +91,10 @@ Scope {
       if (settings.notifyLimit) root.notifyLimit(n)
       return
     }
+    if (n.kind === "weekLimit") {
+      if (settings.notifyLimit) root.notifyWeek(n)
+      return
+    }
     if (n.kind !== "waiting" && n.kind !== "done") return
     var waiting = n.kind === "waiting"
     if (!(waiting ? settings.notifyWaiting : settings.notifyDone)) return
@@ -126,6 +130,17 @@ Scope {
       : strings.t("notify.limitPct").arg(Commons.I18n.formatNumber(pct)).arg(hhmm(resets))
     Quickshell.execDetached(["omarchy-notification-send", "--app-name", "Claudito", "-g", "󰚩",
                              "-u", "normal", strings.t("notify.limit"), text])
+  }
+
+  // The week goes faster than an even pace to its reset.
+  function notifyWeek(n) {
+    var resets = Number(n.resetsAt) || 0
+    if (resets <= 0) return
+    var when = new Date(resets * 1000).toLocaleString(Qt.locale(Commons.I18n.formatLocale), "ddd HH:mm")
+    var fmt = function(v) { return Commons.I18n.formatNumber(Math.max(0, Math.round(Number(v) || 0))) }
+    Quickshell.execDetached(["omarchy-notification-send", "--app-name", "Claudito", "-g", "󰚩",
+                             "-u", "normal", strings.t("notify.week"),
+                             strings.t("notify.weekText").arg(fmt(n.pct)).arg(fmt(n.ahead)).arg(when).arg(fmt(n.perDay))])
   }
 
   // ---------- Going to a session's window ----------
@@ -473,7 +488,8 @@ Scope {
         readonly property color fill: sign ? "#4A3424" : "#FFFDF8"
         readonly property color ink: sign ? "#24170E" : "#1A1A1A"
         readonly property color textColor: sign ? "#FFE8C2" : "#1A1A1A"
-        width: Math.min(window.slotW - 8, Math.max(bubbleLabel.implicitWidth, bubbleSub.visible ? bubbleSub.implicitWidth : 0) + 22)
+        width: Math.min(window.slotW - 8, Math.max(bubbleLabel.implicitWidth, bubbleSub.visible ? bubbleSub.implicitWidth : 0,
+                                                    bubbleAsk.visible ? bubbleAsk.implicitWidth + 12 : 0) + 22)
         height: bubbleCol.implicitHeight + 12
         x: window.mainCenterX - width / 2
         y: 0
@@ -505,6 +521,7 @@ Scope {
           id: bubbleCol
           anchors.centerIn: parent
           width: parent.width - 20
+          spacing: 3
           Text {
             id: bubbleLabel
             width: parent.width
@@ -516,6 +533,26 @@ Scope {
             font.pixelSize: Style.font.bodySmall
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideMiddle
+          }
+          // While it waits for a permission: the command or file it asks for.
+          Rectangle {
+            id: bubbleAskBox
+            visible: claude.waitingDetail !== "" && !bubble.sign
+            width: parent.width
+            height: visible ? bubbleAsk.implicitHeight + 8 : 0
+            color: "#1E1B19"
+            Text {
+              id: bubbleAsk
+              anchors.centerIn: parent
+              width: parent.width - 12
+              textFormat: Text.PlainText
+              text: claude.waitingDetail
+              color: "#F2D58E"
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption
+              horizontalAlignment: Text.AlignHCenter
+              elide: Text.ElideMiddle
+            }
           }
           Text {
             id: bubbleSub
