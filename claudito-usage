@@ -210,8 +210,10 @@ def parse_file(path):
 
 def transcripts():
     cache = read_json(FILES_CACHE, {})
+    dirty = False
     if cache.get("version") != CACHE_VERSION:
         cache = {"version": CACHE_VERSION, "files": {}}
+        dirty = True
     files = cache["files"]
     found = set()
     for path in glob.glob(os.path.join(PROJECTS, "**", "*.jsonl"), recursive=True):
@@ -225,14 +227,17 @@ def transcripts():
             continue
         try:
             files[path] = {"size": st.st_size, "mtime": st.st_mtime, **parse_file(path)}
+            dirty = True
         except OSError:
             continue
     for gone in set(files) - found:
         del files[gone]
-    try:
-        write_json(FILES_CACHE, cache)
-    except OSError:
-        pass
+        dirty = True
+    if dirty:
+        try:
+            write_json(FILES_CACHE, cache)
+        except OSError:
+            pass
     return files.values()
 
 

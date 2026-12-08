@@ -11,6 +11,7 @@ Rectangle {
   id: self
   property var plugin: null
   property real value: 0
+  property real urgentThreshold: 80
   width: parent ? parent.width : 0
   height: Style.space(4)
   radius: Style.cornerRadius > 0 ? height / 2 : 0
@@ -19,6 +20,6 @@ Rectangle {
     width: parent.width * Math.max(0, Math.min(100, parent.value)) / 100
     height: parent.height
     radius: parent.radius
-    color: parent.value >= 80 ? Commons.Color.urgent : self.plugin.coral
+    color: (parent.urgentThreshold >= 0 && parent.value >= parent.urgentThreshold) ? Commons.Color.urgent : self.plugin.coral
   }
 }

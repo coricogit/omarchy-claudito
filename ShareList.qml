@@ -51,7 +51,7 @@ Column {
           anchors.verticalCenter: parent.verticalCenter
         }
       }
-      Meter { plugin: share.plugin; value: 100 * (modelData.out || 0) / share.total }
+      Meter { plugin: share.plugin; value: 100 * (modelData.out || 0) / share.total; urgentThreshold: -1 }
     }
   }
 }

@@ -195,9 +195,9 @@ Panel {
   }
 
   // ---------- Data ----------
-  function refresh() {
+  function refresh(forceCheck) {
     if (!usageProc.running) usageProc.running = true
-    if (!checkProc.running) checkProc.running = true
+    if ((forceCheck || !root.connected) && !checkProc.running) checkProc.running = true
   }
 
   function connectClaude() {
@@ -219,12 +219,12 @@ Panel {
       waitForEnd: true
       onStreamFinished: root.connectError = String(text || "").trim().slice(0, 160)
     }
-    onExited: function(code) { root.refresh() }
+    onExited: function(code) { root.refresh(true) }
   }
 
   Process {
     id: usageProc
-    command: ["/usr/bin/python3", root.backend]
+    command: ["/usr/bin/python3", "-B", root.backend]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
@@ -277,7 +277,7 @@ Panel {
   readonly property var controls: ["period", "buddy", "onTop", "monitor", "corner", "size",
                                    "skin", "caption", "captionAuto",
                                    "season", "wearHat", "wearOutfit", "notifyWaiting", "notifyDone",
-                                   "sounds", "respectQuiet", "hideInGames", "web"]
+                                   "notifyLimit", "sounds", "respectQuiet", "hideInGames", "web"]
 
   function moveCursor(dy) {
     var i = Math.max(0, sections.indexOf(focusSection))
@@ -304,7 +304,7 @@ Panel {
   function activateCursor() {
     if (focusSection === "period") period = selectedIndex
     else if (["buddy", "onTop", "wearHat", "wearOutfit", "notifyWaiting", "notifyDone",
-              "captionAuto", "sounds", "respectQuiet", "hideInGames"].indexOf(focusSection) >= 0)
+              "notifyLimit", "captionAuto", "sounds", "respectQuiet", "hideInGames"].indexOf(focusSection) >= 0)
       buddySettings.set(focusSection, !buddySettings[focusSection])
     else if (focusSection === "skin") buddySettings.set("skin", buddySettings.skins[selectedIndex])
     else if (focusSection === "caption") buddySettings.set("caption", buddySettings.captions[selectedIndex])

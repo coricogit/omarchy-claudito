@@ -112,7 +112,7 @@ Scope {
     // Out after 5 seconds (the shell keeps higher urgencies up for longer) and,
     // being transient, also out of the history.
     Quickshell.execDetached(["omarchy-notification-send", "--app-name", "Claudito", "-g", "󰚩",
-                             "-u", "low", "-t", "5000", "--transient", title, Plain.plain(text)])
+                             "-u", "low", "-t", "5000", "--transient", Plain.plain(title), Plain.plain(text)])
   }
 
   // Once per 5-hour window: when the pace would reach the limit before it
@@ -195,7 +195,7 @@ Scope {
     var monitor = Hyprland.monitorFor(screen)
     var workspace = monitor ? monitor.activeWorkspace : null
     if (!workspace) return false
-    var list = Hyprland.toplevels.values
+    var list = Hyprland.toplevels && Hyprland.toplevels.values ? Hyprland.toplevels.values : []
     for (var i = 0; i < list.length; i++) {
       var ipc = list[i] && list[i].workspace && list[i].workspace.id === workspace.id ? list[i].lastIpcObject : null
       var tags = ipc && Array.isArray(ipc.tags) ? ipc.tags : []
@@ -209,7 +209,7 @@ Scope {
     var monitor = Hyprland.monitorFor(screen)
     var workspace = monitor ? monitor.activeWorkspace : null
     if (!workspace) return false
-    var list = Hyprland.toplevels.values
+    var list = Hyprland.toplevels && Hyprland.toplevels.values ? Hyprland.toplevels.values : []
     for (var i = 0; i < list.length; i++) {
       var ipc = list[i] && list[i].workspace && list[i].workspace.id === workspace.id ? list[i].lastIpcObject : null
       if (ipc && (Number(ipc.fullscreen) & 2) !== 0) return true

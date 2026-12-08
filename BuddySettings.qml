@@ -72,6 +72,14 @@ Item {
     return season === "none" ? "" : season === "auto" ? current : season
   }
 
+  property string _queuedJson: ""
+
+  function _flushWrite(jsonText) {
+    writer.command = ["sh", "-c", 'mkdir -p -m 700 "$1" && t="$(mktemp "$3.XXXXXX")" && printf "%s\\n" "$2" > "$t" && mv -f "$t" "$3"',
+                      "claudito", dir, jsonText, path]
+    writer.running = true
+  }
+
   function set(name, value) {
     var next = { buddy: buddy, onTop: onTop, corner: corner, size: size, monitor: monitor,
                  season: season, wearHat: wearHat, wearOutfit: wearOutfit,
@@ -79,13 +87,22 @@ Item {
                  captionAuto: captionAuto, sounds: sounds, respectQuiet: respectQuiet,
                  hideInGames: hideInGames }
     next[name] = value
-    apply(JSON.stringify(next))
-    writer.command = ["sh", "-c", 'mkdir -p -m 700 "$1" && t="$(mktemp "$3.XXXXXX")" && printf "%s\\n" "$2" > "$t" && mv -f "$t" "$3"',
-                      "claudito", dir, JSON.stringify(next), path]
-    writer.running = true
+    var payload = JSON.stringify(next)
+    apply(payload)
+    if (writer.running) _queuedJson = payload
+    else _flushWrite(payload)
   }
 
-  Process { id: writer }
+  Process {
+    id: writer
+    onExited: {
+      if (root._queuedJson !== "") {
+        var nextPayload = root._queuedJson
+        root._queuedJson = ""
+        root._flushWrite(nextPayload)
+      }
+    }
+  }
 
   // Shared with the other half of the plugin, which may rewrite it at any
   // time. Until the first change is saved there is no file, and the defaults
