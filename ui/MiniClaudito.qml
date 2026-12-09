@@ -1,4 +1,5 @@
 import QtQuick
+import qs.Commons
 
 // Tiny pixel Claudito for the panel. mood: "happy", "focus", "worried", "sleep".
 Item {
