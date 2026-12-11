@@ -119,6 +119,18 @@ Panel {
     return perDay + " · " + strings.t(p.ahead > 0 ? "pace.over" : "pace.under").arg(pts)
   }
 
+  // The same, short enough for a quota card; the full line is its tooltip.
+  function paceShort(p) {
+    if (!p) return ""
+    if (Math.abs(p.ahead) < 2) return strings.t("pace.evenShort")
+    return strings.t(p.ahead > 0 ? "pace.overShort" : "pace.underShort").arg(Commons.I18n.formatNumber(Math.abs(Math.round(p.ahead))))
+  }
+
+  function forecastShort(f) {
+    if (!f) return ""
+    return strings.t(f.beforeReset ? "forecast.beforeShort" : "forecast.afterShort").arg(clockText(f.at))
+  }
+
   function forecastText(f) {
     if (!f) return ""
     return strings.t(f.beforeReset ? "forecast.before" : "forecast.after").arg(clockText(f.at))
@@ -491,18 +503,18 @@ Panel {
             plugin: root
           }
 
-          // ---------- 3-Tab Mission Deck Switcher (1: Now · 2: Activity · 3: Buddy) ----------
+          // ---------- Tabs (1: Now · 2: Activity); 3 or the gear opens the buddy ----------
           Row {
             id: tabBar
+            visible: root.activeTab !== "buddy"
             width: parent.width
             spacing: Style.spacing.xs
-            readonly property real tabW: Math.floor((width - spacing * 2) / 3)
+            readonly property real tabW: Math.floor((width - spacing) / 2)
 
             Repeater {
               model: [
                 { id: "now",      label: "◈ " + strings.t("tab.now") },
-                { id: "activity", label: "󰄪 " + strings.t("tab.activity") },
-                { id: "buddy",    label: "󰚩 " + strings.t("tab.buddy") }
+                { id: "activity", label: "󰄪 " + strings.t("tab.activity") }
               ]
               Button {
                 required property var modelData
@@ -559,11 +571,21 @@ Panel {
             ActivitySection { plugin: root }
           }
 
-          // ==================== TAB 3: BUDDY (Desktop Buddy + Look + Season + Notify) ====================
+          // ==================== BUDDY SETTINGS, behind the gear ====================
           Column {
             visible: root.activeTab === "buddy"
             width: parent.width
             spacing: Style.space(12)
+
+            PlainLabel {
+              plugin: root
+              text: "󰚩  " + strings.t("buddy.settings").toUpperCase()
+              font.pixelSize: Style.font.caption
+              font.bold: true
+              font.letterSpacing: 1.2
+              color: root.dim
+              width: parent.width
+            }
 
             BuddySection { plugin: root }
             PanelSeparator { foreground: root.fg }
@@ -572,6 +594,48 @@ Panel {
             SeasonSection { plugin: root }
             PanelSeparator { foreground: root.fg }
             NotifySection { plugin: root }
+          }
+
+          // ---------- The account, at the foot of Now ----------
+          Column {
+            visible: root.activeTab === "now" && (!!root.account.email || !!root.account.loginExpiresAt)
+            width: parent.width
+            spacing: Style.space(2)
+
+            PlainLabel {
+              plugin: root
+              visible: !!root.account.email
+              text: root.showEmail ? String(root.account.email || "") : root.maskEmail(root.account.email)
+              color: root.dim
+              font.pixelSize: Style.font.caption
+              horizontalAlignment: Text.AlignHCenter
+              elide: Text.ElideMiddle
+              width: parent.width
+
+              MouseArea {
+                id: emailMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.showEmail = !root.showEmail
+                PanelToolTip {
+                  visible: emailMouse.containsMouse
+                  text: root.showEmail ? strings.t("hideEmail") : strings.t("showEmail")
+                  fontFamily: root.fontFamily
+                }
+              }
+            }
+            PlainLabel {
+              plugin: root
+              visible: !!root.account.loginExpiresAt
+              text: root.account.loginExpiresAt
+                ? strings.t("loginUntil").arg(new Date(root.account.loginExpiresAt).toLocaleDateString(Qt.locale(Commons.I18n.formatLocale), "d MMM yyyy"))
+                : ""
+              color: root.dim
+              font.pixelSize: Style.font.caption
+              horizontalAlignment: Text.AlignHCenter
+              width: parent.width
+            }
           }
 
           Button {

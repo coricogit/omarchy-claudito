@@ -6,7 +6,9 @@ import qs.Commons
 import qs.Commons as Commons
 import "ui"
 
-// The panel's top: the live buddy, what it's doing and the account.
+// The panel's top: the live buddy and what it's doing. The quota ring shows
+// here only off the Now tab, where the quota cards aren't; the gear opens the
+// buddy's settings.
 Item {
   id: part
   required property var plugin
@@ -33,7 +35,7 @@ Item {
     id: heroLabels
     anchors.left: heroBuddy.right
     anchors.leftMargin: Style.space(10)
-    anchors.right: quotaBox.visible ? quotaBox.left : refreshButton.left
+    anchors.right: quotaBox.visible ? quotaBox.left : buddyButton.left
     anchors.rightMargin: Style.space(8)
     anchors.verticalCenter: parent.verticalCenter
     spacing: Style.space(2)
@@ -59,47 +61,15 @@ Item {
       font.pixelSize: Style.font.caption
       width: parent.width
     }
-    PlainLabel {
-      plugin: part.plugin
-      visible: !!part.plugin.account.email
-      text: part.plugin.showEmail ? String(part.plugin.account.email || "") : part.plugin.maskEmail(part.plugin.account.email)
-      color: part.plugin.dim
-      font.pixelSize: Style.font.caption
-      elide: Text.ElideMiddle
-      width: parent.width
-
-      MouseArea {
-        id: emailMouse
-        anchors.fill: parent
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onClicked: part.plugin.showEmail = !part.plugin.showEmail
-        PanelToolTip {
-          visible: emailMouse.containsMouse
-          text: part.plugin.showEmail ? part.strings.t("hideEmail") : part.strings.t("showEmail")
-          fontFamily: part.plugin.fontFamily
-        }
-      }
-    }
-    PlainLabel {
-      plugin: part.plugin
-      visible: !!part.plugin.account.loginExpiresAt
-      text: part.plugin.account.loginExpiresAt
-        ? part.strings.t("loginUntil").arg(new Date(part.plugin.account.loginExpiresAt).toLocaleDateString(Qt.locale(Commons.I18n.formatLocale), "d MMM yyyy"))
-        : ""
-      color: part.plugin.dim
-      font.pixelSize: Style.font.caption
-      width: parent.width
-    }
   }
 
   // Dual-Arc 5h / 7d Quota Ring
   Item {
     id: quotaBox
-    visible: part.plugin.fivePct >= 0 || part.plugin.weekPct >= 0
+    visible: part.plugin.activeTab !== "now" && (part.plugin.fivePct >= 0 || part.plugin.weekPct >= 0)
     width: Style.space(58)
     height: width
-    anchors.right: refreshButton.left
+    anchors.right: buddyButton.left
     anchors.rightMargin: Style.space(6)
     anchors.verticalCenter: parent.verticalCenter
 
@@ -120,6 +90,17 @@ Item {
       font.bold: true
       color: part.plugin.strained ? Commons.Color.urgent : part.plugin.fg
     }
+  }
+
+  PanelActionButton {
+    id: buddyButton
+    anchors.right: refreshButton.left
+    anchors.top: parent.top
+    iconText: part.plugin.activeTab === "buddy" ? "󰅖" : "󰒓"
+    tooltipText: part.plugin.activeTab === "buddy" ? part.strings.t("buddy.back") : part.strings.t("buddy.settings")
+    foreground: part.plugin.activeTab === "buddy" ? Commons.Color.accent : part.plugin.fg
+    fontFamily: part.plugin.fontFamily
+    onClicked: part.plugin.activeTab = part.plugin.activeTab === "buddy" ? "now" : "buddy"
   }
 
   PanelActionButton {
