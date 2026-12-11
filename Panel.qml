@@ -9,6 +9,7 @@ import qs.Commons as Commons
 import "code/mini.js" as Mini
 import "code/skins.js" as Skins
 import "ui"
+import "kit"
 
 // Claude usage in the Omarchy bar: a tiny Claudito plus how much of the
 // 5-hour window you've used. The panel shows the plan limits, the current

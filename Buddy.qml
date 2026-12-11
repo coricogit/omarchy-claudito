@@ -9,6 +9,7 @@ import qs.Commons as Commons
 import "code/plain.js" as Plain
 import "code/skins.js" as Skins
 import "ui"
+import "kit"
 
 // Claudito on the desktop: a small layer-shell window in a corner of the
 // chosen screen (the first one unless picked in the bar panel), or of every

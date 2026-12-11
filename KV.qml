@@ -5,6 +5,7 @@ import qs.Ui
 import qs.Commons
 import qs.Commons as Commons
 import "ui"
+import "kit"
 
 // A key on the left and its value on the right, with an optional tooltip.
 Item {

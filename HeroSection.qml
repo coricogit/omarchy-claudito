@@ -5,6 +5,7 @@ import qs.Ui
 import qs.Commons
 import qs.Commons as Commons
 import "ui"
+import "kit"
 
 // The panel's top: the live buddy, what it's doing and the account.
 Item {

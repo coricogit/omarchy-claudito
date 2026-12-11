@@ -5,6 +5,7 @@ import qs.Ui
 import qs.Commons
 import qs.Commons as Commons
 import "ui"
+import "kit"
 
 // Rows of a name, its tokens and a meter of its share.
 Column {

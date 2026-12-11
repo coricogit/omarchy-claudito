@@ -5,6 +5,7 @@ import qs.Ui
 import qs.Commons
 import qs.Commons as Commons
 import "ui"
+import "kit"
 
 // Usage: today's timeline, tokens by period, projects and models.
 Column {

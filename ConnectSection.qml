@@ -5,6 +5,7 @@ import qs.Ui
 import qs.Commons
 import qs.Commons as Commons
 import "ui"
+import "kit"
 
 // Shown until Claude Code reports to Claudito: how to connect it.
 Column {
