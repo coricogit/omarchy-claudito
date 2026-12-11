@@ -6,15 +6,13 @@ import qs.Commons
 import qs.Commons as Commons
 import "ui"
 
-// The plan limits.
+// The plan limits, first thing in the panel: a card for each, side by side.
 Column {
   id: part
   required property var plugin
   readonly property var strings: part.plugin.translations
   width: parent.width
   spacing: Style.space(10)
-
-  PanelSectionHeader { text: part.strings.t("limits"); foreground: part.plugin.fg; fontFamily: part.plugin.fontFamily }
 
   PlainLabel {
     plugin: part.plugin
@@ -27,8 +25,37 @@ Column {
     width: parent.width
   }
 
-  LimitRow { plugin: part.plugin; visible: !!part.plugin.five; label: part.strings.t("fiveHour"); value: part.plugin.fivePct; lim: part.plugin.five; forecast: part.plugin.fiveForecast }
-  LimitRow { plugin: part.plugin; visible: !!part.plugin.week; label: part.strings.t("week"); value: part.plugin.weekPct; lim: part.plugin.week; pace: part.plugin.weekPace }
+  Row {
+    id: cards
+    visible: !!part.plugin.five || !!part.plugin.week
+    width: parent.width
+    spacing: Style.space(10)
+    readonly property int shown: (part.plugin.five ? 1 : 0) + (part.plugin.week ? 1 : 0)
+    readonly property real cardWidth: shown > 1 ? (width - spacing) / 2 : width
+
+    QuotaCard {
+      id: fiveCard
+      plugin: part.plugin
+      visible: !!part.plugin.five
+      width: cards.cardWidth
+      height: Math.max(implicitHeight, weekCard.visible ? weekCard.implicitHeight : 0)
+      label: part.strings.t("fiveHour")
+      value: part.plugin.fivePct
+      lim: part.plugin.five
+      forecast: part.plugin.fiveForecast
+    }
+    QuotaCard {
+      id: weekCard
+      plugin: part.plugin
+      visible: !!part.plugin.week
+      width: cards.cardWidth
+      height: Math.max(implicitHeight, fiveCard.visible ? fiveCard.implicitHeight : 0)
+      label: part.strings.t("week")
+      value: part.plugin.weekPct
+      lim: part.plugin.week
+      pace: part.plugin.weekPace
+    }
+  }
 
   PlainLabel {
     plugin: part.plugin

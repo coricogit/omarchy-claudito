@@ -57,29 +57,48 @@ Column {
       width: parent.width
     }
 
-    KV {
-      plugin: part.plugin
-      key: part.strings.t("context")
-      value: part.plugin.live && typeof part.plugin.live.contextPercent === "number"
-        ? part.strings.t("contextOf").arg(Commons.I18n.formatNumber(Math.round(part.plugin.live.contextPercent))).arg(part.plugin.fmtTokens(part.plugin.live.contextSize)) : "?"
-    }
     Meter { plugin: part.plugin; value: part.plugin.live && typeof part.plugin.live.contextPercent === "number" ? part.plugin.live.contextPercent : 0 }
-    KV {
-      plugin: part.plugin
-      key: part.strings.t("duration")
-      value: part.plugin.live && part.plugin.live.durationMs
-        ? part.strings.t("durationValue").arg(part.plugin.fmtDuration(part.plugin.live.durationMs / 1000)).arg(part.plugin.fmtDuration((part.plugin.live.apiDurationMs || 0) / 1000)) : "?"
-    }
-    KV {
-      plugin: part.plugin
-      key: part.strings.t("lines")
-      value: part.plugin.live ? "+" + Commons.I18n.formatNumber(part.plugin.live.linesAdded || 0) + " / −" + Commons.I18n.formatNumber(part.plugin.live.linesRemoved || 0) : ""
-    }
-    KV {
-      plugin: part.plugin
-      key: part.strings.t("cost")
-      value: part.plugin.live && typeof part.plugin.live.costUsd === "number" ? "$" + Commons.I18n.formatNumber(part.plugin.live.costUsd, 2) : "?"
-      hint: part.strings.t("costHint")
+
+    // Context, time and cost as three numbers; the details in their tooltips.
+    Row {
+      id: sessionStats
+      width: parent.width
+      spacing: Style.space(8)
+      readonly property real cellWidth: (width - spacing * 2) / 3
+      readonly property var live: part.plugin.live
+
+      Repeater {
+        model: [
+          { value: sessionStats.live && typeof sessionStats.live.contextPercent === "number"
+              ? Commons.I18n.formatNumber(Math.round(sessionStats.live.contextPercent)) + " %" : "?",
+            label: part.strings.t("session.context").arg(sessionStats.live ? part.plugin.fmtTokens(sessionStats.live.contextSize) : "?"),
+            hint: "" },
+          { value: sessionStats.live && sessionStats.live.durationMs ? part.plugin.fmtDuration(sessionStats.live.durationMs / 1000) : "?",
+            label: sessionStats.live ? "+" + Commons.I18n.formatNumber(sessionStats.live.linesAdded || 0) + " / −" + Commons.I18n.formatNumber(sessionStats.live.linesRemoved || 0) : "",
+            hint: sessionStats.live && sessionStats.live.durationMs
+              ? part.strings.t("session.timeHint").arg(part.plugin.fmtDuration((sessionStats.live.apiDurationMs || 0) / 1000)) : "" },
+          { value: sessionStats.live && typeof sessionStats.live.costUsd === "number" ? "$" + Commons.I18n.formatNumber(sessionStats.live.costUsd, 2) : "?",
+            label: part.strings.t("session.cost"),
+            hint: part.strings.t("costHint") }
+        ]
+
+        Item {
+          id: statCell
+          required property var modelData
+          width: sessionStats.cellWidth
+          implicitHeight: statValue.implicitHeight
+
+          Stat {
+            id: statValue
+            plugin: part.plugin
+            width: parent.width
+            value: statCell.modelData.value
+            label: statCell.modelData.label
+          }
+          MouseArea { id: statMouse; anchors.fill: parent; hoverEnabled: statCell.modelData.hint !== "" }
+          PanelToolTip { visible: statMouse.containsMouse && statCell.modelData.hint !== ""; text: statCell.modelData.hint; fontFamily: part.plugin.fontFamily }
+        }
+      }
     }
   }
 }
