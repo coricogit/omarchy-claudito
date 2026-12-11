@@ -188,5 +188,8 @@
   "pace.over": "vas %1 pts por encima",
   "pace.under": "vas %1 pts por debajo",
   "notify.week": "La semana va rápida",
-  "notify.weekText": "Llevas %1 %, %2 puntos por encima de un ritmo parejo. Para llegar al %3: unos %4 % por día."
+  "notify.weekText": "Llevas %1 %, %2 puntos por encima de un ritmo parejo. Para llegar al %3: unos %4 % por día.",
+  "tab.now": "Ahora",
+  "tab.activity": "Actividad",
+  "tab.buddy": "Buddy"
 }

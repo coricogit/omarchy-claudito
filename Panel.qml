@@ -48,6 +48,8 @@ Panel {
   property real now: Date.now() / 1000
   property bool showEmail: false
   property int period: 0   // 0 today, 1 week, 2 month
+  property string activeTab: "now"  // "now" | "activity" | "buddy"
+  function plainTip(s) { return String(s || "").replace(/[<>]/g, "") }
 
   readonly property var account: usage && usage.account ? usage.account : ({})
   readonly property var live: usage ? usage.live : null
@@ -120,10 +122,17 @@ Panel {
     return strings.t(f.beforeReset ? "forecast.before" : "forecast.after").arg(clockText(f.at))
   }
 
-  // Colors for today's timeline, one per hat.
+  // Theme-harmonized mode colors for today's timeline (stays legible on any dark/light Omarchy theme)
   readonly property var modeColors: ({
-    build: "#F2B33D", terminal: "#5C5A52", search: "#2E5FA8", explore: "#3E9B6E",
-    lead: "#1F3A68", plan: "#7E57C2", create: "#D45D8C", work: "#8A8577", thinking: "#EE7E55"
+    build:    Qt.tint(Commons.Color.warning, Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.12)),
+    terminal: Qt.rgba(fg.r, fg.g, fg.b, 0.52),
+    search:   Commons.Color.accent,
+    explore:  Qt.tint("#4eb886", Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.25)),
+    lead:     Qt.lighter(Commons.Color.accent, 1.22),
+    plan:     Qt.tint("#a07ce8", Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.18)),
+    create:   Qt.tint("#e26b9a", Qt.rgba(Commons.Color.urgent.r, Commons.Color.urgent.g, Commons.Color.urgent.b, 0.2)),
+    work:     Qt.rgba(fg.r, fg.g, fg.b, 0.70),
+    thinking: Commons.Color.urgent
   })
   readonly property var today: usage && usage.today && Array.isArray(usage.today.spans) ? usage.today : null
   readonly property var todayModes: {
@@ -260,24 +269,33 @@ Panel {
     onUpdated: if (exists && !root.opened && !statuslineDebounce.running) statuslineDebounce.start()
   }
   // The clock limits are judged against: every second while open, every
-  // minute while closed, so a limit that resets clears without a refresh.
+  // minute while closed ONLY if a limit window is active.
   Timer {
     interval: root.opened ? 1000 : 60000
-    running: true
+    running: root.opened || root.fivePct > 0 || root.weekPct > 0
     repeat: true
     onTriggered: root.now = Date.now() / 1000
   }
 
-  // Keyboard cursor over the controls: j/k walk rows, h/l walk the choices.
+  // Keyboard cursor over the active tab's controls: j/k walk rows, h/l walk choices, 1-3 switch tabs.
   property string focusSection: "period"
   property int selectedIndex: 0
   property bool cursorActive: false
-  readonly property var sections: connected
-    ? controls : ["connect"].concat(controls)
-  readonly property var controls: ["period", "buddy", "onTop", "monitor", "corner", "size",
-                                   "skin", "caption", "captionAuto",
-                                   "season", "wearHat", "wearOutfit", "notifyWaiting", "notifyDone",
-                                   "notifyLimit", "sounds", "respectQuiet", "hideInGames", "web"]
+  readonly property var sections: {
+    var list = !connected ? ["connect"] : []
+    if (activeTab === "now") return list.concat(["web"])
+    if (activeTab === "activity") return list.concat(["period", "web"])
+    return list.concat(["buddy", "onTop", "monitor", "corner", "size",
+                        "skin", "caption", "captionAuto",
+                        "season", "wearHat", "wearOutfit", "notifyWaiting", "notifyDone",
+                        "notifyLimit", "sounds", "respectQuiet", "hideInGames"])
+  }
+  onActiveTabChanged: {
+    if (sections.indexOf(focusSection) < 0 && sections.length > 0) {
+      focusSection = sections[0]
+      selectedIndex = -1
+    }
+  }
 
   function moveCursor(dy) {
     var i = Math.max(0, sections.indexOf(focusSection))
@@ -359,9 +377,9 @@ Panel {
     hasVisualContent: true
     fixedWidth: vertical ? -1 : barRow.implicitWidth + Style.space(12)
     fixedHeight: vertical ? barRow.implicitHeight + Style.space(10) : -1
-    tooltipText: strings.t("tooltip").arg(root.limitText(root.five)).arg(root.limitText(root.week))
+    tooltipText: root.plainTip(strings.t("tooltip").arg(root.limitText(root.five)).arg(root.limitText(root.week))
       + (root.fiveForecast ? "\n" + root.forecastText(root.fiveForecast) : "")
-      + "\n" + claude.label
+      + "\n" + claude.label)
     onPressed: function(b) { root.toggle() }
 
     Row {
@@ -421,8 +439,8 @@ Panel {
     bar: root.bar
     open: root.opened
     focusTarget: panel.loadedContent
-    contentWidth: panel.fittedContentWidth(Style.space(400))
-    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(820))
+    contentWidth: panel.fittedContentWidth(Style.space(420))
+    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(760))
 
     content: PanelKeyCatcher {
       implicitHeight: panelColumn.implicitHeight
@@ -435,6 +453,12 @@ Panel {
       onActivateRequested: if (root.cursorActive) root.activateCursor()
       onCloseRequested: root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
+      onTextKey: function(t, modifiers) {
+        if (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+        if (t === "1") root.activeTab = "now"
+        else if (t === "2") root.activeTab = "activity"
+        else if (t === "3") root.activeTab = "buddy"
+      }
 
       ScrollView {
         id: scrollArea
@@ -446,11 +470,41 @@ Panel {
         Column {
           id: panelColumn
           width: scrollArea.availableWidth
-          spacing: Style.space(14)
+          spacing: Style.space(12)
 
-          // ---------- Hero: the live buddy and the account ----------
+          // ---------- Hero: live buddy, account & Dual-Arc 5h/7d quota ----------
           HeroSection {
             plugin: root
+          }
+
+          // ---------- 3-Tab Mission Deck Switcher (1: Now · 2: Activity · 3: Buddy) ----------
+          Row {
+            id: tabBar
+            width: parent.width
+            spacing: Style.spacing.xs
+            readonly property real tabW: Math.floor((width - spacing * 2) / 3)
+
+            Repeater {
+              model: [
+                { id: "now",      label: "◈ " + strings.t("tab.now") },
+                { id: "activity", label: "󰄪 " + strings.t("tab.activity") },
+                { id: "buddy",    label: "󰚩 " + strings.t("tab.buddy") }
+              ]
+              Button {
+                required property var modelData
+                width: tabBar.tabW
+                text: modelData.label
+                fontSize: Style.font.caption
+                foreground: root.fg
+                accent: Commons.Color.accent
+                fontFamily: root.fontFamily
+                bordered: true
+                selected: root.activeTab === modelData.id
+                horizontalPadding: Style.space(6)
+                verticalPadding: Style.space(5)
+                onClicked: root.activeTab = modelData.id
+              }
+            }
           }
 
           // ---------- Not connected to Claude Code yet ----------
@@ -469,63 +523,45 @@ Panel {
             width: parent.width
           }
 
-          // ---------- Plan limits ----------
-          PanelSeparator { foreground: root.fg }
+          // ==================== TAB 1: NOW (Limits + Current Session) ====================
+          Column {
+            visible: root.activeTab === "now"
+            width: parent.width
+            spacing: Style.space(12)
 
-          LimitsSection {
-            plugin: root
+            LimitsSection { plugin: root }
+            PanelSeparator { foreground: root.fg }
+            SessionSection { plugin: root }
           }
 
-          // ---------- Current session ----------
-          PanelSeparator { foreground: root.fg }
+          // ==================== TAB 2: ACTIVITY (Usage + Calendar + Streak + Achievements) ====================
+          Column {
+            visible: root.activeTab === "activity"
+            width: parent.width
+            spacing: Style.space(12)
 
-          SessionSection {
-            plugin: root
+            UsageSection { plugin: root }
+            PanelSeparator { visible: !!root.act; foreground: root.fg }
+            ActivitySection { plugin: root }
           }
 
-          // ---------- Usage ----------
-          PanelSeparator { foreground: root.fg }
+          // ==================== TAB 3: BUDDY (Desktop Buddy + Look + Season + Notify) ====================
+          Column {
+            visible: root.activeTab === "buddy"
+            width: parent.width
+            spacing: Style.space(12)
 
-          UsageSection {
-            plugin: root
-          }
-
-          // ---------- Activity: calendar, streak, achievements ----------
-          PanelSeparator { visible: !!root.act; foreground: root.fg }
-
-          ActivitySection {
-            plugin: root
-          }
-
-          // ---------- Desktop buddy ----------
-          PanelSeparator { foreground: root.fg }
-
-          BuddySection {
-            plugin: root
-          }
-
-          // ---------- Look: colour and caption ----------
-          PanelSeparator { foreground: root.fg }
-
-          LookSection {
-            plugin: root
-          }
-
-          // ---------- Seasonal clothes ----------
-          PanelSeparator { foreground: root.fg }
-
-          SeasonSection {
-            plugin: root
-          }
-
-          // ---------- Notifications ----------
-          PanelSeparator { foreground: root.fg }
-
-          NotifySection {
-            plugin: root
+            BuddySection { plugin: root }
+            PanelSeparator { foreground: root.fg }
+            LookSection { plugin: root }
+            PanelSeparator { foreground: root.fg }
+            SeasonSection { plugin: root }
+            PanelSeparator { foreground: root.fg }
+            NotifySection { plugin: root }
           }
 
           Button {
+            visible: root.activeTab !== "buddy"
             anchors.horizontalCenter: parent.horizontalCenter
             text: "󰖟  " + strings.t("openUsage")
             fontSize: Style.font.caption

@@ -188,5 +188,8 @@
   "pace.over": "%1 pts over the pace",
   "pace.under": "%1 pts under the pace",
   "notify.week": "The week is going fast",
-  "notify.weekText": "%1 % used, %2 points over an even pace. To last until %3: about %4 % a day."
+  "notify.weekText": "%1 % used, %2 points over an even pace. To last until %3: about %4 % a day.",
+  "tab.now": "Now",
+  "tab.activity": "Activity",
+  "tab.buddy": "Buddy"
 }
