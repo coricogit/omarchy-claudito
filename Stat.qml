@@ -5,7 +5,6 @@ import qs.Ui
 import qs.Commons
 import qs.Commons as Commons
 import "ui"
-import "kit"
 
 // A big number with its label, in the Usage grid.
 Column {

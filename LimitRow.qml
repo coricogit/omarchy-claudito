@@ -5,7 +5,6 @@ import qs.Ui
 import qs.Commons
 import qs.Commons as Commons
 import "ui"
-import "kit"
 
 // One plan limit: its name, percent, meter, reset and forecast.
 Column {

@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import "kit"
 
 // Claudito's settings, shared by the service (which draws the buddy) and
 // the bar panel (which changes them). Kept in

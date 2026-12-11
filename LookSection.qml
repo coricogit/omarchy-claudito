@@ -5,7 +5,6 @@ import qs.Ui
 import qs.Commons
 import qs.Commons as Commons
 import "ui"
-import "kit"
 
 // The buddy's look: colour and caption.
 Column {

@@ -4,7 +4,6 @@ import Quickshell.Io
 import qs.Commons as Commons
 
 import "code/hats.js" as Hats
-import "kit"
 
 // What Claude Code is doing right now. claudito-watch, run by Buddy.qml, picks
 // the session to show and its mode and writes them to
