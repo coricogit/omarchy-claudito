@@ -33,6 +33,8 @@ Panel {
 
   readonly property string backend: String(Qt.resolvedUrl("claudito-usage")).replace(/^file:\/\//, "")
   readonly property string setupScript: String(Qt.resolvedUrl("setup")).replace(/^file:\/\//, "")
+  readonly property var hostWindow: root.QsWindow.window
+  readonly property bool primaryBar: !Quickshell.screens.length || (hostWindow && hostWindow.screen === Quickshell.screens[0])
   readonly property color fg: root.bar ? root.bar.foreground : Commons.Color.foreground
   readonly property color dim: Qt.darker(fg, 1.4)
   readonly property string fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
@@ -248,12 +250,12 @@ Panel {
     onExited: function(code) { if (code !== 0) root.backendError = code === 2 ? "missing" : "failed" }
   }
 
-  // Open, the card refreshes every 5s. Closed, the bar only needs the plan
-  // limits, which change when claudito-statusline rewrites its file, so it
-  // refreshes then (at most every 10s) and otherwise every 5 minutes.
+  // Open, the card refreshes every 5s. Closed, only the primary bar polls
+  // (when statusline.json changes, at most every 10s, or every 5 minutes) and
+  // writes usage.json, which every bar's LiveFile picks up without extra processes.
   Timer {
     interval: root.opened ? 5000 : 300000
-    running: true
+    running: root.opened || root.primaryBar
     repeat: true
     triggeredOnStart: true
     onTriggered: { root.now = Date.now() / 1000; root.refresh() }
@@ -266,7 +268,19 @@ Panel {
   LiveFile {
     path: claude.runtimeDir + "/claudito/statusline.json"
     retryInterval: 60000
-    onUpdated: if (exists && !root.opened && !statuslineDebounce.running) statuslineDebounce.start()
+    onUpdated: if (exists && root.primaryBar && !root.opened && !statuslineDebounce.running) statuslineDebounce.start()
+  }
+  LiveFile {
+    id: usageFile
+    path: claude.runtimeDir + "/claudito/usage.json"
+    retryInterval: 60000
+    onUpdated: {
+      if (!exists) return
+      try {
+        var parsed = JSON.parse(usageFile.text)
+        if (parsed && typeof parsed === "object") { root.usage = parsed; root.backendError = "" }
+      } catch (e) {}
+    }
   }
   // The clock limits are judged against: every second while open, every
   // minute while closed ONLY if a limit window is active.
@@ -410,7 +424,7 @@ Panel {
           property bool on: false
           interval: 260
           repeat: true
-          running: claude.busy
+          running: claude.busy && !Style.reduceMotion
           onTriggered: on = !on
           onRunningChanged: if (!running) on = false
         }

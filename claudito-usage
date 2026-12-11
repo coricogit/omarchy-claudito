@@ -28,6 +28,7 @@ import insights  # noqa: E402
 HOME = os.path.expanduser("~")
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
 STATUSLINE = os.path.join(RUNTIME, "claudito", "statusline.json")
+USAGE_OUT = os.path.join(RUNTIME, "claudito", "usage.json")
 CACHE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "claudito")
 AUTH_CACHE = os.path.join(CACHE_DIR, "auth.json")
 FILES_CACHE = os.path.join(CACHE_DIR, "transcripts.json")
@@ -356,6 +357,10 @@ def main():
     out = {"generated": now, "account": account(), "live": live(),
            "today": insights.summary(read_json(TODAY), now)}
     out.update(totals(transcripts()))
+    try:
+        write_json(USAGE_OUT, out)
+    except OSError:
+        pass
     json.dump(out, sys.stdout)
 
 
