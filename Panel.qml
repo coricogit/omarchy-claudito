@@ -26,9 +26,15 @@ Panel {
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
   ClauditoState { id: claude }
   BuddySettings { id: buddySettings }
+  // For the section and component files, which can't see this file's ids.
+  readonly property var translations: strings
+  readonly property var clauditoState: claude
+  readonly property var buddyStore: buddySettings
 
   readonly property string backend: String(Qt.resolvedUrl("claudito-usage")).replace(/^file:\/\//, "")
   readonly property string setupScript: String(Qt.resolvedUrl("setup")).replace(/^file:\/\//, "")
+  readonly property var hostWindow: root.QsWindow.window
+  readonly property bool primaryBar: !Quickshell.screens.length || (hostWindow && hostWindow.screen === Quickshell.screens[0])
   readonly property color fg: root.bar ? root.bar.foreground : Commons.Color.foreground
   readonly property color dim: Qt.darker(fg, 1.4)
   readonly property string fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
@@ -44,6 +50,8 @@ Panel {
   property real now: Date.now() / 1000
   property bool showEmail: false
   property int period: 0   // 0 today, 1 week, 2 month
+  property string activeTab: "now"  // "now" | "activity" | "buddy"
+  function plainTip(s) { return String(s || "").replace(/[<>]/g, "") }
 
   readonly property var account: usage && usage.account ? usage.account : ({})
   readonly property var live: usage ? usage.live : null
@@ -57,7 +65,17 @@ Panel {
   readonly property var fiveForecast: five && five.forecast && typeof five.forecast.at === "number"
     && limitPct(five) > 0 && five.forecast.at > now ? five.forecast : null
   readonly property bool runningOut: !!fiveForecast && fiveForecast.beforeReset === true
-  readonly property bool strained: fivePct >= 80 || weekPct >= 80 || runningOut
+  // The week against an even pace to its reset (as insights.week_pace works
+  // it out): {expected, ahead, perDay}, or null without a reset to go by.
+  readonly property var weekPace: {
+    if (!week || typeof week.resetsAt !== "number" || week.resetsAt <= now || weekPct < 0) return null
+    var span = 7 * 86400, left = Math.min(span, week.resetsAt - now)
+    var expected = 100 * (1 - left / span)
+    return { expected: expected, ahead: weekPct - expected,
+             perDay: Math.max(0, 100 - weekPct) / Math.max(left / 86400, 1 / 24) }
+  }
+  readonly property bool weekAhead: !!weekPace && weekPct >= 25 && weekPace.ahead >= 10
+  readonly property bool strained: fivePct >= 80 || weekPct >= 80 || runningOut || weekAhead
   readonly property string season: buddySettings.seasonFor(claude.season)
   readonly property string seasonHat: buddySettings.wearHat ? season : ""
   readonly property string seasonOutfit: buddySettings.wearOutfit ? season : ""
@@ -93,15 +111,30 @@ Panel {
     return new Date(ts * 1000).toLocaleString(Qt.locale(Commons.I18n.formatLocale), fmt)
   }
 
+  function paceText(p) {
+    if (!p) return ""
+    var perDay = strings.t("pace.perDay").arg(Commons.I18n.formatNumber(Math.round(p.perDay)))
+    var pts = Commons.I18n.formatNumber(Math.abs(Math.round(p.ahead)))
+    if (Math.abs(p.ahead) < 2) return perDay + " · " + strings.t("pace.even")
+    return perDay + " · " + strings.t(p.ahead > 0 ? "pace.over" : "pace.under").arg(pts)
+  }
+
   function forecastText(f) {
     if (!f) return ""
     return strings.t(f.beforeReset ? "forecast.before" : "forecast.after").arg(clockText(f.at))
   }
 
-  // Colors for today's timeline, one per hat.
+  // Theme-harmonized mode colors for today's timeline (stays legible on any dark/light Omarchy theme)
   readonly property var modeColors: ({
-    build: "#F2B33D", terminal: "#5C5A52", search: "#2E5FA8", explore: "#3E9B6E",
-    lead: "#1F3A68", plan: "#7E57C2", create: "#D45D8C", work: "#8A8577", thinking: "#EE7E55"
+    build:    Qt.tint(Commons.Color.warning, Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.12)),
+    terminal: Qt.rgba(fg.r, fg.g, fg.b, 0.52),
+    search:   Commons.Color.accent,
+    explore:  Qt.tint("#4eb886", Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.25)),
+    lead:     Qt.lighter(Commons.Color.accent, 1.22),
+    plan:     Qt.tint("#a07ce8", Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.18)),
+    create:   Qt.tint("#e26b9a", Qt.rgba(Commons.Color.urgent.r, Commons.Color.urgent.g, Commons.Color.urgent.b, 0.2)),
+    work:     Qt.rgba(fg.r, fg.g, fg.b, 0.70),
+    thinking: Commons.Color.urgent
   })
   readonly property var today: usage && usage.today && Array.isArray(usage.today.spans) ? usage.today : null
   readonly property var todayModes: {
@@ -173,9 +206,9 @@ Panel {
   }
 
   // ---------- Data ----------
-  function refresh() {
+  function refresh(forceCheck) {
     if (!usageProc.running) usageProc.running = true
-    if (!checkProc.running) checkProc.running = true
+    if ((forceCheck || !root.connected) && !checkProc.running) checkProc.running = true
   }
 
   function connectClaude() {
@@ -197,12 +230,12 @@ Panel {
       waitForEnd: true
       onStreamFinished: root.connectError = String(text || "").trim().slice(0, 160)
     }
-    onExited: function(code) { root.refresh() }
+    onExited: function(code) { root.refresh(true) }
   }
 
   Process {
     id: usageProc
-    command: ["/usr/bin/python3", root.backend]
+    command: ["/usr/bin/python3", "-B", root.backend]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
@@ -217,12 +250,12 @@ Panel {
     onExited: function(code) { if (code !== 0) root.backendError = code === 2 ? "missing" : "failed" }
   }
 
-  // Open, the card refreshes every 5s. Closed, the bar only needs the plan
-  // limits, which change when claudito-statusline rewrites its file, so it
-  // refreshes then (at most every 10s) and otherwise every 5 minutes.
+  // Open, the card refreshes every 5s. Closed, only the primary bar polls
+  // (when statusline.json changes, at most every 10s, or every 5 minutes) and
+  // writes usage.json, which every bar's LiveFile picks up without extra processes.
   Timer {
     interval: root.opened ? 5000 : 300000
-    running: true
+    running: root.opened || root.primaryBar
     repeat: true
     triggeredOnStart: true
     onTriggered: { root.now = Date.now() / 1000; root.refresh() }
@@ -235,27 +268,48 @@ Panel {
   LiveFile {
     path: claude.runtimeDir + "/claudito/statusline.json"
     retryInterval: 60000
-    onUpdated: if (exists && !root.opened && !statuslineDebounce.running) statuslineDebounce.start()
+    onUpdated: if (exists && root.primaryBar && !root.opened && !statuslineDebounce.running) statuslineDebounce.start()
+  }
+  LiveFile {
+    id: usageFile
+    path: claude.runtimeDir + "/claudito/usage.json"
+    retryInterval: 60000
+    onUpdated: {
+      if (!exists) return
+      try {
+        var parsed = JSON.parse(usageFile.text)
+        if (parsed && typeof parsed === "object") { root.usage = parsed; root.backendError = "" }
+      } catch (e) {}
+    }
   }
   // The clock limits are judged against: every second while open, every
-  // minute while closed, so a limit that resets clears without a refresh.
+  // minute while closed ONLY if a limit window is active.
   Timer {
     interval: root.opened ? 1000 : 60000
-    running: true
+    running: root.opened || root.fivePct > 0 || root.weekPct > 0
     repeat: true
     onTriggered: root.now = Date.now() / 1000
   }
 
-  // Keyboard cursor over the controls: j/k walk rows, h/l walk the choices.
+  // Keyboard cursor over the active tab's controls: j/k walk rows, h/l walk choices, 1-3 switch tabs.
   property string focusSection: "period"
   property int selectedIndex: 0
   property bool cursorActive: false
-  readonly property var sections: connected
-    ? controls : ["connect"].concat(controls)
-  readonly property var controls: ["period", "buddy", "onTop", "monitor", "corner", "size",
-                                   "skin", "caption", "captionAuto",
-                                   "season", "wearHat", "wearOutfit", "notifyWaiting", "notifyDone",
-                                   "sounds", "respectQuiet", "hideInGames", "web"]
+  readonly property var sections: {
+    var list = !connected ? ["connect"] : []
+    if (activeTab === "now") return list.concat(["web"])
+    if (activeTab === "activity") return list.concat(["period", "web"])
+    return list.concat(["buddy", "onTop", "monitor", "corner", "size",
+                        "skin", "caption", "captionAuto",
+                        "season", "wearHat", "wearOutfit", "notifyWaiting", "notifyDone",
+                        "notifyLimit", "sounds", "respectQuiet", "hideInGames"])
+  }
+  onActiveTabChanged: {
+    if (sections.indexOf(focusSection) < 0 && sections.length > 0) {
+      focusSection = sections[0]
+      selectedIndex = -1
+    }
+  }
 
   function moveCursor(dy) {
     var i = Math.max(0, sections.indexOf(focusSection))
@@ -282,7 +336,7 @@ Panel {
   function activateCursor() {
     if (focusSection === "period") period = selectedIndex
     else if (["buddy", "onTop", "wearHat", "wearOutfit", "notifyWaiting", "notifyDone",
-              "captionAuto", "sounds", "respectQuiet", "hideInGames"].indexOf(focusSection) >= 0)
+              "notifyLimit", "captionAuto", "sounds", "respectQuiet", "hideInGames"].indexOf(focusSection) >= 0)
       buddySettings.set(focusSection, !buddySettings[focusSection])
     else if (focusSection === "skin") buddySettings.set("skin", buddySettings.skins[selectedIndex])
     else if (focusSection === "caption") buddySettings.set("caption", buddySettings.captions[selectedIndex])
@@ -337,9 +391,9 @@ Panel {
     hasVisualContent: true
     fixedWidth: vertical ? -1 : barRow.implicitWidth + Style.space(12)
     fixedHeight: vertical ? barRow.implicitHeight + Style.space(10) : -1
-    tooltipText: strings.t("tooltip").arg(root.limitText(root.five)).arg(root.limitText(root.week))
+    tooltipText: root.plainTip(strings.t("tooltip").arg(root.limitText(root.five)).arg(root.limitText(root.week))
       + (root.fiveForecast ? "\n" + root.forecastText(root.fiveForecast) : "")
-      + "\n" + claude.label
+      + "\n" + claude.label)
     onPressed: function(b) { root.toggle() }
 
     Row {
@@ -370,7 +424,7 @@ Panel {
           property bool on: false
           interval: 260
           repeat: true
-          running: claude.busy
+          running: claude.busy && !Style.reduceMotion
           onTriggered: on = !on
           onRunningChanged: if (!running) on = false
         }
@@ -399,8 +453,8 @@ Panel {
     bar: root.bar
     open: root.opened
     focusTarget: panel.loadedContent
-    contentWidth: panel.fittedContentWidth(Style.space(400))
-    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(820))
+    contentWidth: panel.fittedContentWidth(Style.space(420))
+    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(760))
 
     content: PanelKeyCatcher {
       implicitHeight: panelColumn.implicitHeight
@@ -413,6 +467,12 @@ Panel {
       onActivateRequested: if (root.cursorActive) root.activateCursor()
       onCloseRequested: root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
+      onTextKey: function(t, modifiers) {
+        if (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+        if (t === "1") root.activeTab = "now"
+        else if (t === "2") root.activeTab = "activity"
+        else if (t === "3") root.activeTab = "buddy"
+      }
 
       ScrollView {
         id: scrollArea
@@ -424,133 +484,50 @@ Panel {
         Column {
           id: panelColumn
           width: scrollArea.availableWidth
-          spacing: Style.space(14)
+          spacing: Style.space(12)
 
-          // ---------- Hero: the live buddy and the account ----------
-          Item {
+          // ---------- Hero: live buddy, account & Dual-Arc 5h/7d quota ----------
+          HeroSection {
+            plugin: root
+          }
+
+          // ---------- 3-Tab Mission Deck Switcher (1: Now · 2: Activity · 3: Buddy) ----------
+          Row {
+            id: tabBar
             width: parent.width
-            implicitHeight: Math.max(heroBuddy.height, heroLabels.implicitHeight)
+            spacing: Style.spacing.xs
+            readonly property real tabW: Math.floor((width - spacing * 2) / 3)
 
-            Character {
-              id: heroBuddy
-              width: Style.space(84)
-              height: Style.space(70)
-              anchors.left: parent.left
-              anchors.verticalCenter: parent.verticalCenter
-              mode: claude.shownMode
-              hat: claude.shownMode === "sleep" ? "nightcap" : claude.hat
-              seasonHat: root.seasonHat
-              seasonOutfit: root.seasonOutfit
-              colors: root.skinColors
-              limitPercent: claude.limitPct
-            }
-
-            Column {
-              id: heroLabels
-              anchors.left: heroBuddy.right
-              anchors.leftMargin: Style.space(10)
-              anchors.right: refreshButton.left
-              anchors.rightMargin: Style.space(6)
-              anchors.verticalCenter: parent.verticalCenter
-              spacing: Style.space(2)
-
-              PlainLabel {
-                text: root.planName()
-                font.pixelSize: Style.font.title
-                font.bold: true
-                width: parent.width
+            Repeater {
+              model: [
+                { id: "now",      label: "◈ " + strings.t("tab.now") },
+                { id: "activity", label: "󰄪 " + strings.t("tab.activity") },
+                { id: "buddy",    label: "󰚩 " + strings.t("tab.buddy") }
+              ]
+              Button {
+                required property var modelData
+                width: tabBar.tabW
+                text: modelData.label
+                fontSize: Style.font.caption
+                foreground: root.fg
+                accent: Commons.Color.accent
+                fontFamily: root.fontFamily
+                bordered: true
+                selected: root.activeTab === modelData.id
+                horizontalPadding: Style.space(6)
+                verticalPadding: Style.space(5)
+                onClicked: root.activeTab = modelData.id
               }
-              PlainLabel {
-                text: claude.label
-                font.pixelSize: Style.font.bodySmall
-                width: parent.width
-              }
-              PlainLabel {
-                visible: claude.project !== "" && claude.mode !== "sleep"
-                text: claude.project
-                color: root.dim
-                font.pixelSize: Style.font.caption
-                width: parent.width
-              }
-              PlainLabel {
-                visible: !!root.account.email
-                text: root.showEmail ? String(root.account.email || "") : root.maskEmail(root.account.email)
-                color: root.dim
-                font.pixelSize: Style.font.caption
-                elide: Text.ElideMiddle
-                width: parent.width
-
-                MouseArea {
-                  id: emailMouse
-                  anchors.fill: parent
-                  hoverEnabled: true
-                  cursorShape: Qt.PointingHandCursor
-                  onClicked: root.showEmail = !root.showEmail
-                  PanelToolTip {
-                    visible: emailMouse.containsMouse
-                    text: root.showEmail ? strings.t("hideEmail") : strings.t("showEmail")
-                    fontFamily: root.fontFamily
-                  }
-                }
-              }
-              PlainLabel {
-                visible: !!root.account.loginExpiresAt
-                text: root.account.loginExpiresAt
-                  ? strings.t("loginUntil").arg(new Date(root.account.loginExpiresAt).toLocaleDateString(Qt.locale(Commons.I18n.formatLocale), "d MMM yyyy"))
-                  : ""
-                color: root.dim
-                font.pixelSize: Style.font.caption
-                width: parent.width
-              }
-            }
-
-            PanelActionButton {
-              id: refreshButton
-              anchors.right: parent.right
-              anchors.top: parent.top
-              iconText: "󰑐"
-              tooltipText: strings.t("refresh")
-              foreground: root.fg
-              fontFamily: root.fontFamily
-              onClicked: root.refresh()
             }
           }
 
           // ---------- Not connected to Claude Code yet ----------
-          Column {
-            visible: !root.connected
-            width: parent.width
-            spacing: Style.space(8)
-
-            PlainLabel {
-              text: strings.t("connect.text")
-              font.pixelSize: Style.font.bodySmall
-              wrapMode: Text.WordWrap
-              elide: Text.ElideNone
-              width: parent.width
-            }
-            Button {
-              text: strings.t("connect.button")
-              fontSize: Style.font.caption
-              foreground: root.fg
-              fontFamily: root.fontFamily
-              bordered: true
-              hasCursor: root.cursorActive && root.focusSection === "connect"
-              onClicked: root.connectClaude()
-              onHovered: function(isHovered) { if (isHovered) root.hoverCursor("connect", -1) }
-            }
-            PlainLabel {
-              visible: root.connectError !== ""
-              text: root.connectError
-              color: Commons.Color.urgent
-              font.pixelSize: Style.font.caption
-              wrapMode: Text.WordWrap
-              elide: Text.ElideNone
-              width: parent.width
-            }
+          ConnectSection {
+            plugin: root
           }
 
           PlainLabel {
+            plugin: root
             visible: root.backendError !== ""
             text: root.backendError === "missing" ? strings.t("error.missing") : strings.t("error.failed")
             color: Commons.Color.urgent
@@ -560,677 +537,45 @@ Panel {
             width: parent.width
           }
 
-          // ---------- Plan limits ----------
-          PanelSeparator { foreground: root.fg }
-
+          // ==================== TAB 1: NOW (Limits + Current Session) ====================
           Column {
+            visible: root.activeTab === "now"
             width: parent.width
-            spacing: Style.space(10)
+            spacing: Style.space(12)
 
-            PanelSectionHeader { text: strings.t("limits"); foreground: root.fg; fontFamily: root.fontFamily }
-
-            PlainLabel {
-              visible: !root.five && !root.week
-              text: strings.t("noLimits")
-              color: root.dim
-              font.pixelSize: Style.font.caption
-              wrapMode: Text.WordWrap
-              elide: Text.ElideNone
-              width: parent.width
-            }
-
-            LimitRow { visible: !!root.five; label: strings.t("fiveHour"); value: root.fivePct; lim: root.five; forecast: root.fiveForecast }
-            LimitRow { visible: !!root.week; label: strings.t("week"); value: root.weekPct; lim: root.week }
-
-            PlainLabel {
-              visible: (!!root.five || !!root.week) && !!root.live && !root.liveActive
-              text: strings.t("staleLimits").arg(root.live && root.live.updated ? root.fmtDuration(root.now - root.live.updated) : "")
-              color: root.dim
-              font.pixelSize: Style.font.caption
-              width: parent.width
-            }
+            LimitsSection { plugin: root }
+            PanelSeparator { foreground: root.fg }
+            SessionSection { plugin: root }
           }
 
-          // ---------- Current session ----------
-          PanelSeparator { foreground: root.fg }
-
+          // ==================== TAB 2: ACTIVITY (Usage + Calendar + Streak + Achievements) ====================
           Column {
+            visible: root.activeTab === "activity"
             width: parent.width
-            spacing: Style.space(8)
+            spacing: Style.space(12)
 
-            PanelSectionHeader { text: strings.t("session"); foreground: root.fg; fontFamily: root.fontFamily }
-
-            PlainLabel {
-              visible: !root.live
-              text: strings.t("noSession")
-              color: root.dim
-              font.pixelSize: Style.font.caption
-              wrapMode: Text.WordWrap
-              elide: Text.ElideNone
-              width: parent.width
-            }
-
-            Column {
-              visible: !!root.live
-              width: parent.width
-              spacing: Style.space(6)
-
-              Row {
-                width: parent.width
-                spacing: Style.space(6)
-                Rectangle {
-                  width: Style.space(7); height: width; radius: width / 2
-                  anchors.verticalCenter: parent.verticalCenter
-                  color: root.liveActive ? root.coral : Commons.Util.alpha(root.fg, 0.3)
-                }
-                PlainLabel {
-                  text: root.live ? String(root.live.sessionName || root.live.project || "").slice(0, 80) : ""
-                  font.pixelSize: Style.font.body
-                  font.bold: true
-                  width: parent.width - Style.space(13)
-                }
-              }
-              PlainLabel {
-                text: root.live ? [root.live.model, root.live.project, root.live.version ? "v" + root.live.version : ""]
-                  .filter(function(x) { return x }).map(function(x) { return String(x).slice(0, 40) }).join(" · ") : ""
-                color: root.dim
-                font.pixelSize: Style.font.caption
-                width: parent.width
-              }
-
-              KV {
-                key: strings.t("context")
-                value: root.live && typeof root.live.contextPercent === "number"
-                  ? strings.t("contextOf").arg(Commons.I18n.formatNumber(Math.round(root.live.contextPercent))).arg(root.fmtTokens(root.live.contextSize)) : "?"
-              }
-              Meter { value: root.live && typeof root.live.contextPercent === "number" ? root.live.contextPercent : 0 }
-              KV {
-                key: strings.t("duration")
-                value: root.live && root.live.durationMs
-                  ? strings.t("durationValue").arg(root.fmtDuration(root.live.durationMs / 1000)).arg(root.fmtDuration((root.live.apiDurationMs || 0) / 1000)) : "?"
-              }
-              KV {
-                key: strings.t("lines")
-                value: root.live ? "+" + Commons.I18n.formatNumber(root.live.linesAdded || 0) + " / −" + Commons.I18n.formatNumber(root.live.linesRemoved || 0) : ""
-              }
-              KV {
-                key: strings.t("cost")
-                value: root.live && typeof root.live.costUsd === "number" ? "$" + Commons.I18n.formatNumber(root.live.costUsd, 2) : "?"
-                hint: strings.t("costHint")
-              }
-            }
+            UsageSection { plugin: root }
+            PanelSeparator { visible: !!root.act; foreground: root.fg }
+            ActivitySection { plugin: root }
           }
 
-          // ---------- Usage ----------
-          PanelSeparator { foreground: root.fg }
-
+          // ==================== TAB 3: BUDDY (Desktop Buddy + Look + Season + Notify) ====================
           Column {
+            visible: root.activeTab === "buddy"
             width: parent.width
-            spacing: Style.space(10)
+            spacing: Style.space(12)
 
-            PanelSectionHeader { text: strings.t("usage"); foreground: root.fg; fontFamily: root.fontFamily }
-
-            // Today's timeline: a stretch per hat, from the first one to now.
-            PlainLabel {
-              text: root.today && root.today.seconds > 0
-                ? strings.t("day.title").arg(root.fmtDuration(root.today.seconds)) : strings.t("day.none")
-              color: root.today && root.today.seconds > 0 ? root.fg : root.dim
-              font.pixelSize: Style.font.bodySmall
-              font.bold: !!root.today && root.today.seconds > 0
-              width: parent.width
-            }
-
-            Item {
-              id: dayStrip
-              visible: !!root.today && root.today.spans.length > 0
-              readonly property var spans: root.today ? root.today.spans : []
-              readonly property real from: spans.length ? Math.floor(spans[0].start / 3600) * 3600 : 0
-              readonly property real to: spans.length
-                ? Math.max(root.now, spans[spans.length - 1].end, from + 3600) : 1
-              width: parent.width
-              height: Style.space(18)
-
-              Rectangle {
-                anchors.fill: parent
-                color: Commons.Util.alpha(root.fg, 0.08)
-                radius: Math.min(2, Style.cornerRadius)
-              }
-              Repeater {
-                model: dayStrip.spans
-                Rectangle {
-                  required property var modelData
-                  x: dayStrip.width * (modelData.start - dayStrip.from) / (dayStrip.to - dayStrip.from)
-                  width: Math.max(2, dayStrip.width * (modelData.end - modelData.start) / (dayStrip.to - dayStrip.from))
-                  height: dayStrip.height
-                  color: root.modeColors[modelData.mode] || root.dim
-                  MouseArea { id: spanMouse; anchors.fill: parent; hoverEnabled: true }
-                  PanelToolTip {
-                    visible: spanMouse.containsMouse
-                    fontFamily: root.fontFamily
-                    text: strings.t("day.mode." + modelData.mode)
-                      + (modelData.project ? " · " + modelData.project : "")
-                      + "\n" + root.clockText(modelData.start) + "–" + root.clockText(modelData.end)
-                      + " (" + root.fmtDuration(modelData.end - modelData.start) + ")"
-                  }
-                }
-              }
-            }
-
-            Item {
-              visible: dayStrip.visible
-              width: parent.width
-              implicitHeight: dayFrom.implicitHeight
-              PlainLabel { id: dayFrom; text: root.clockText(dayStrip.from); color: root.dim; font.pixelSize: Style.font.caption; anchors.left: parent.left }
-              PlainLabel { text: root.clockText(dayStrip.to); color: root.dim; font.pixelSize: Style.font.caption; anchors.right: parent.right }
-            }
-
-            Grid {
-              id: dayLegend
-              visible: root.todayModes.length > 0
-              width: parent.width
-              columns: 2
-              rowSpacing: Style.space(4)
-              columnSpacing: Style.space(8)
-              Repeater {
-                model: root.todayModes.slice(0, 6)
-                Row {
-                  required property var modelData
-                  width: (dayLegend.width - dayLegend.columnSpacing) / 2
-                  spacing: Style.space(6)
-                  Rectangle {
-                    width: Style.space(8)
-                    height: width
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: root.modeColors[modelData.mode]
-                  }
-                  PlainLabel {
-                    text: strings.t("day.mode." + modelData.mode) + " " + root.fmtDuration(modelData.seconds)
-                    font.pixelSize: Style.font.caption
-                    width: parent.width - Style.space(14)
-                  }
-                }
-              }
-            }
-
-            Grid {
-              id: periodRow
-              width: parent.width
-              columns: 3
-              spacing: Style.spacing.xs
-              readonly property real cellWidth: (width - spacing * (columns - 1)) / columns
-              Repeater {
-                model: [strings.t("today"), strings.t("days7"), strings.t("days30")]
-                OptionPill {
-                  required property string modelData
-                  required property int index
-                  section: "period"
-                  optionIndex: index
-                  width: periodRow.cellWidth
-                  text: modelData
-                  active: root.period === index
-                  onClicked: root.period = index
-                }
-              }
-            }
-
-            Grid {
-              id: statGrid
-              width: parent.width
-              columns: 3
-              rowSpacing: Style.space(8)
-              columnSpacing: Style.space(8)
-              readonly property real cellWidth: (width - columnSpacing * (columns - 1)) / columns
-              Stat { label: strings.t("output"); value: root.periodData ? root.fmtTokens(root.periodData.out) : "–" }
-              Stat { label: strings.t("input"); value: root.periodData ? root.fmtTokens(root.periodData.in + root.periodData.cacheW) : "–" }
-              Stat { label: strings.t("cacheRead"); value: root.periodData ? root.fmtTokens(root.periodData.cacheR) : "–" }
-              Stat { label: strings.t("messages"); value: root.periodData ? Commons.I18n.formatNumber(root.periodData.msgs) : "–" }
-              Stat { label: strings.t("sessions"); value: root.periodData ? Commons.I18n.formatNumber(root.periodData.sessions || 0) : "–" }
-            }
-
-            PlainLabel {
-              text: strings.t("perDay")
-              color: root.dim
-              font.pixelSize: Style.font.caption
-              width: parent.width
-            }
-
-            Item {
-              id: chart
-              readonly property var days: root.usage && Array.isArray(root.usage.daily) ? root.usage.daily.slice(-14) : []
-              readonly property real maxOut: Math.max.apply(null, [1].concat(days.map(function(d) { return d.out || 0 })))
-              width: parent.width
-              height: Style.space(56)
-
-              Row {
-                anchors.fill: parent
-                spacing: Style.space(2)
-                Repeater {
-                  model: chart.days
-                  Item {
-                    required property var modelData
-                    required property int index
-                    width: (chart.width - Style.space(2) * (chart.days.length - 1)) / Math.max(1, chart.days.length)
-                    height: chart.height
-
-                    Rectangle {
-                      anchors.bottom: parent.bottom
-                      width: parent.width
-                      height: Math.max(2, parent.height * (modelData.out || 0) / chart.maxOut)
-                      radius: Math.min(2, Style.cornerRadius)
-                      color: index === chart.days.length - 1 ? root.coral : Commons.Util.alpha(root.coral, 0.5)
-                      opacity: modelData.out > 0 ? 1 : 0.3
-                    }
-                    MouseArea { id: barMouse; anchors.fill: parent; hoverEnabled: true }
-                    PanelToolTip {
-                      visible: barMouse.containsMouse
-                      fontFamily: root.fontFamily
-                      text: new Date(String(modelData.day) + "T12:00:00").toLocaleDateString(Qt.locale(Commons.I18n.formatLocale), "ddd d MMM")
-                        + "\n" + strings.t("output") + ": " + root.fmtTokens(modelData.out)
-                        + "\n" + strings.t("messages") + ": " + Commons.I18n.formatNumber(modelData.msgs || 0)
-                    }
-                  }
-                }
-              }
-            }
-
-            PlainLabel {
-              text: strings.t("projects")
-              color: root.dim
-              font.pixelSize: Style.font.caption
-              width: parent.width
-            }
-            ShareList { rows: root.usage && Array.isArray(root.usage.projects) ? root.usage.projects : [] }
-
-            PlainLabel {
-              text: strings.t("models")
-              color: root.dim
-              font.pixelSize: Style.font.caption
-              width: parent.width
-            }
-            ShareList { rows: root.usage && Array.isArray(root.usage.models) ? root.usage.models : [] }
-          }
-
-          // ---------- Activity: calendar, streak, achievements ----------
-          PanelSeparator { visible: !!root.act; foreground: root.fg }
-
-          Column {
-            visible: !!root.act
-            width: parent.width
-            spacing: Style.space(8)
-
-            PanelSectionHeader { text: strings.t("activity"); foreground: root.fg; fontFamily: root.fontFamily }
-
-            Item {
-              width: parent.width
-              height: streakLabel.implicitHeight
-              PlainLabel {
-                id: streakLabel
-                anchors.left: parent.left
-                anchors.right: bestLabel.left
-                anchors.rightMargin: Style.space(8)
-                readonly property int streak: root.act ? Math.max(0, Math.floor(Number(root.act.streak) || 0)) : 0
-                text: streak > 0 ? strings.tn("streak", streak).arg(Commons.I18n.formatNumber(streak)) : strings.t("streakNone")
-                font.bold: streak > 0
-                font.pixelSize: Style.font.bodySmall
-              }
-              PlainLabel {
-                id: bestLabel
-                readonly property int best: root.act ? Math.max(0, Math.floor(Number(root.act.best) || 0)) : 0
-                visible: best > 0
-                anchors.right: parent.right
-                text: strings.t("bestStreak").arg(Commons.I18n.formatNumber(best))
-                color: root.dim
-                font.pixelSize: Style.font.caption
-              }
-            }
-
-            PlainLabel {
-              text: strings.t("calendar")
-              color: root.dim
-              font.pixelSize: Style.font.caption
-              width: parent.width
-            }
-
-            Item {
-              id: calendar
-              readonly property var days: root.act && Array.isArray(root.act.calendar) ? root.act.calendar.slice(-140) : []
-              // Rows are weekdays, Monday on top; the first column may start mid-week.
-              readonly property int offset: days.length ? (new Date(String(days[0].day) + "T12:00:00").getDay() + 6) % 7 : 0
-              readonly property int columns: Math.max(1, Math.ceil((offset + days.length) / 7))
-              readonly property real maxOut: Math.max.apply(null, [1].concat(days.map(function(d) { return Number(d.out) || 0 })))
-              readonly property int gap: 2
-              readonly property int cell: Math.max(4, Math.floor((width - gap * (columns - 1)) / columns))
-              width: parent.width
-              height: 7 * cell + 6 * gap
-
-              function level(out) {
-                out = Number(out) || 0
-                if (out <= 0) return 0
-                return Math.min(4, 1 + Math.floor(3 * Math.sqrt(out / maxOut)))
-              }
-
-              Repeater {
-                model: calendar.days
-                Rectangle {
-                  required property var modelData
-                  required property int index
-                  readonly property int pos: index + calendar.offset
-                  readonly property int lvl: calendar.level(modelData.out)
-                  x: Math.floor(pos / 7) * (calendar.cell + calendar.gap)
-                  y: pos % 7 * (calendar.cell + calendar.gap)
-                  width: calendar.cell
-                  height: calendar.cell
-                  radius: Math.min(2, Style.cornerRadius)
-                  color: lvl === 0 ? Commons.Util.alpha(root.fg, 0.1) : Commons.Util.alpha(root.coral, [0, 0.3, 0.55, 0.8, 1][lvl])
-                  border.width: index === calendar.days.length - 1 ? 1 : 0
-                  border.color: root.fg
-                  MouseArea { id: dayMouse; anchors.fill: parent; hoverEnabled: true }
-                  PanelToolTip {
-                    visible: dayMouse.containsMouse
-                    fontFamily: root.fontFamily
-                    text: strings.t("dayTip")
-                      .arg(new Date(String(modelData.day) + "T12:00:00").toLocaleDateString(Qt.locale(Commons.I18n.formatLocale), "ddd d MMM"))
-                      .arg(root.fmtTokens(Number(modelData.out) || 0))
-                  }
-                }
-              }
-            }
-
-            Flow {
-              width: parent.width
-              spacing: Style.space(6)
-              Repeater {
-                model: root.act && Array.isArray(root.act.achievements) ? root.act.achievements.slice(0, 10) : []
-                Rectangle {
-                  id: badge
-                  required property var modelData
-                  readonly property bool got: modelData.got === true
-                  readonly property string achId: ["streak7", "million", "sessions100", "nightOwl", "marathon"].indexOf(modelData.id) >= 0 ? modelData.id : ""
-                  visible: achId !== ""
-                  width: badgeText.implicitWidth + Style.space(14)
-                  height: badgeText.implicitHeight + Style.space(8)
-                  radius: Math.min(4, Style.cornerRadius)
-                  color: got ? Commons.Util.alpha(root.coral, 0.22) : "transparent"
-                  border.width: got ? 0 : 1
-                  border.color: Commons.Util.alpha(root.fg, 0.25)
-                  PlainLabel {
-                    id: badgeText
-                    anchors.centerIn: parent
-                    text: (badge.got ? "★ " : "") + strings.t("ach." + badge.achId) + (badge.got ? "" : root.progress(badge.modelData))
-                    font.pixelSize: Style.font.caption
-                    font.bold: badge.got
-                    opacity: badge.got ? 1 : 0.6
-                  }
-                  MouseArea { id: badgeMouse; anchors.fill: parent; hoverEnabled: true }
-                  PanelToolTip {
-                    visible: badgeMouse.containsMouse && badge.achId === "nightOwl"
-                    fontFamily: root.fontFamily
-                    text: strings.t("ach.nightOwlTip")
-                  }
-                }
-              }
-            }
-          }
-
-          // ---------- Desktop buddy ----------
-          PanelSeparator { foreground: root.fg }
-
-          Column {
-            width: parent.width
-            spacing: Style.space(8)
-
-            PanelSectionHeader { text: strings.t("buddy"); foreground: root.fg; fontFamily: root.fontFamily }
-
-            Toggle {
-              width: parent.width
-              label: strings.t("buddy.show")
-              description: strings.t("buddy.showHint")
-              checked: buddySettings.buddy
-              hasCursor: root.cursorActive && root.focusSection === "buddy"
-              foreground: root.fg
-              fontFamily: root.fontFamily
-              onClicked: buddySettings.set("buddy", !buddySettings.buddy)
-              onHovered: function(isHovered) { if (isHovered) root.hoverCursor("buddy", -1) }
-            }
-
-            Toggle {
-              width: parent.width
-              enabled: buddySettings.buddy
-              opacity: enabled ? 1 : 0.5
-              label: strings.t("buddy.onTop")
-              description: strings.t("buddy.onTopHint")
-              checked: buddySettings.onTop
-              hasCursor: root.cursorActive && root.focusSection === "onTop"
-              foreground: root.fg
-              fontFamily: root.fontFamily
-              onClicked: buddySettings.set("onTop", !buddySettings.onTop)
-              onHovered: function(isHovered) { if (isHovered) root.hoverCursor("onTop", -1) }
-            }
-
-            PlainLabel {
-              visible: Quickshell.screens.length > 1
-              text: strings.t("buddy.monitor")
-              color: root.dim
-              font.pixelSize: Style.font.caption
-              width: parent.width
-            }
-            Grid {
-              id: monitorRow
-              visible: Quickshell.screens.length > 1
-              width: parent.width
-              columns: Math.max(1, Math.min(4, Quickshell.screens.length + 1))
-              spacing: Style.spacing.xs
-              enabled: buddySettings.buddy
-              opacity: enabled ? 1 : 0.5
-              readonly property real cellWidth: (width - spacing * (columns - 1)) / columns
-              Repeater {
-                model: Quickshell.screens.length + 1
-                OptionPill {
-                  required property int index
-                  readonly property string screenName: root.monitorName(index)
-                  section: "monitor"
-                  optionIndex: index
-                  width: monitorRow.cellWidth
-                  text: screenName === "*" ? strings.t("buddy.allMonitors") : screenName.slice(0, 20)
-                  active: root.monitorIndex() === index
-                  onClicked: buddySettings.set("monitor", screenName)
-                }
-              }
-            }
-
-            PlainLabel {
-              text: strings.t("buddy.corner")
-              color: root.dim
-              font.pixelSize: Style.font.caption
-              width: parent.width
-            }
-            Grid {
-              id: cornerRow
-              width: parent.width
-              columns: 4
-              spacing: Style.spacing.xs
-              enabled: buddySettings.buddy
-              opacity: enabled ? 1 : 0.5
-              readonly property real cellWidth: (width - spacing * (columns - 1)) / columns
-              Repeater {
-                model: buddySettings.corners
-                OptionPill {
-                  required property string modelData
-                  required property int index
-                  section: "corner"
-                  optionIndex: index
-                  width: cornerRow.cellWidth
-                  text: strings.t("corner." + modelData)
-                  active: buddySettings.corner === modelData
-                  onClicked: buddySettings.set("corner", modelData)
-                }
-              }
-            }
-
-            PlainLabel {
-              text: strings.t("buddy.size")
-              color: root.dim
-              font.pixelSize: Style.font.caption
-              width: parent.width
-            }
-            Grid {
-              id: sizeRow
-              width: parent.width
-              columns: 3
-              spacing: Style.spacing.xs
-              enabled: buddySettings.buddy
-              opacity: enabled ? 1 : 0.5
-              readonly property real cellWidth: (width - spacing * (columns - 1)) / columns
-              Repeater {
-                model: buddySettings.sizes
-                OptionPill {
-                  required property string modelData
-                  required property int index
-                  section: "size"
-                  optionIndex: index
-                  width: sizeRow.cellWidth
-                  text: strings.t("size." + modelData)
-                  active: buddySettings.size === modelData
-                  onClicked: buddySettings.set("size", modelData)
-                }
-              }
-            }
-          }
-
-          // ---------- Look: colour and caption ----------
-          PanelSeparator { foreground: root.fg }
-
-          Column {
-            width: parent.width
-            spacing: Style.space(8)
-
-            PanelSectionHeader { text: strings.t("look"); foreground: root.fg; fontFamily: root.fontFamily }
-
-            PlainLabel {
-              text: strings.t("skin")
-              color: root.dim
-              font.pixelSize: Style.font.caption
-              width: parent.width
-            }
-            Grid {
-              id: skinRow
-              width: parent.width
-              columns: 3
-              spacing: Style.spacing.xs
-              readonly property real cellWidth: (width - spacing * (columns - 1)) / columns
-              Repeater {
-                model: buddySettings.skins
-                OptionPill {
-                  required property string modelData
-                  required property int index
-                  section: "skin"
-                  optionIndex: index
-                  width: skinRow.cellWidth
-                  text: strings.t("skin." + modelData)
-                  active: buddySettings.skin === modelData
-                  onClicked: buddySettings.set("skin", modelData)
-                }
-              }
-            }
-
-            PlainLabel {
-              text: strings.t("caption")
-              color: root.dim
-              font.pixelSize: Style.font.caption
-              width: parent.width
-            }
-            Grid {
-              id: captionRow
-              width: parent.width
-              columns: 2
-              spacing: Style.spacing.xs
-              enabled: buddySettings.buddy
-              opacity: enabled ? 1 : 0.5
-              readonly property real cellWidth: (width - spacing * (columns - 1)) / columns
-              Repeater {
-                model: buddySettings.captions
-                OptionPill {
-                  required property string modelData
-                  required property int index
-                  section: "caption"
-                  optionIndex: index
-                  width: captionRow.cellWidth
-                  text: strings.t("caption." + modelData)
-                  active: buddySettings.caption === modelData
-                  onClicked: buddySettings.set("caption", modelData)
-                }
-              }
-            }
-
-            SettingToggle {
-              name: "captionAuto"
-              enabled: buddySettings.buddy
-              opacity: enabled ? 1 : 0.5
-              label: strings.t("captionAuto")
-              description: strings.t("captionAutoHint")
-            }
-
-            PlainLabel {
-              text: strings.t("buddy.click")
-              color: root.dim
-              font.pixelSize: Style.font.caption
-              width: parent.width
-              wrapMode: Text.WordWrap
-              elide: Text.ElideNone
-            }
-          }
-
-          // ---------- Seasonal clothes ----------
-          PanelSeparator { foreground: root.fg }
-
-          Column {
-            width: parent.width
-            spacing: Style.space(8)
-
-            PanelSectionHeader { text: strings.t("season"); foreground: root.fg; fontFamily: root.fontFamily }
-
-            Grid {
-              id: seasonRow
-              width: parent.width
-              columns: 2
-              spacing: Style.spacing.xs
-              readonly property real cellWidth: (width - spacing * (columns - 1)) / columns
-              Repeater {
-                model: buddySettings.seasons
-                OptionPill {
-                  required property string modelData
-                  required property int index
-                  section: "season"
-                  optionIndex: index
-                  width: seasonRow.cellWidth
-                  text: root.seasonLabel(modelData)
-                  active: buddySettings.season === modelData
-                  onClicked: buddySettings.set("season", modelData)
-                }
-              }
-            }
-
-            SettingToggle { name: "wearHat"; label: strings.t("season.hat"); description: strings.t("season.hatHint") }
-            SettingToggle { name: "wearOutfit"; label: strings.t("season.outfit"); description: strings.t("season.outfitHint") }
-          }
-
-          // ---------- Notifications ----------
-          PanelSeparator { foreground: root.fg }
-
-          Column {
-            width: parent.width
-            spacing: Style.space(8)
-
-            PanelSectionHeader { text: strings.t("notify"); foreground: root.fg; fontFamily: root.fontFamily }
-
-            SettingToggle { name: "notifyWaiting"; label: strings.t("notify.onWaiting"); description: strings.t("notify.onWaitingHint") }
-            SettingToggle { name: "notifyDone"; label: strings.t("notify.onDone"); description: strings.t("notify.onDoneHint") }
-            SettingToggle { name: "sounds"; label: strings.t("sounds"); description: strings.t("soundsHint") }
-            SettingToggle { name: "respectQuiet"; label: strings.t("respectQuiet"); description: strings.t("respectQuietHint") }
-            SettingToggle { name: "hideInGames"; label: strings.t("hideInGames"); description: strings.t("hideInGamesHint") }
+            BuddySection { plugin: root }
+            PanelSeparator { foreground: root.fg }
+            LookSection { plugin: root }
+            PanelSeparator { foreground: root.fg }
+            SeasonSection { plugin: root }
+            PanelSeparator { foreground: root.fg }
+            NotifySection { plugin: root }
           }
 
           Button {
+            visible: root.activeTab !== "buddy"
             anchors.horizontalCenter: parent.horizontalCenter
             text: "󰖟  " + strings.t("openUsage")
             fontSize: Style.font.caption
@@ -1249,163 +594,4 @@ Panel {
   }
 
   // ---------- Building blocks ----------
-  component PlainLabel: Text {
-    textFormat: Text.PlainText
-    color: root.fg
-    font.family: root.fontFamily
-    elide: Text.ElideRight
-  }
-
-  component Meter: Rectangle {
-    property real value: 0
-    width: parent ? parent.width : 0
-    height: Style.space(4)
-    radius: Style.cornerRadius > 0 ? height / 2 : 0
-    color: Commons.Util.alpha(root.fg, 0.12)
-    Rectangle {
-      width: parent.width * Math.max(0, Math.min(100, parent.value)) / 100
-      height: parent.height
-      radius: parent.radius
-      color: parent.value >= 80 ? Commons.Color.urgent : root.coral
-    }
-  }
-
-  component LimitRow: Column {
-    id: limitRow
-    property string label
-    property real value: -1
-    property var lim
-    property var forecast: null
-    width: parent ? parent.width : 0
-    spacing: Style.space(4)
-
-    Item {
-      width: parent.width
-      implicitHeight: limitName.implicitHeight
-      PlainLabel { id: limitName; text: limitRow.label; font.pixelSize: Style.font.body; anchors.left: parent.left }
-      PlainLabel {
-        text: root.pctText(limitRow.value)
-        font.pixelSize: Style.font.body
-        font.bold: true
-        color: root.levelColor(limitRow.value)
-        anchors.right: parent.right
-      }
-    }
-    Meter { value: Math.max(0, limitRow.value) }
-    PlainLabel {
-      text: root.resetText(limitRow.lim)
-      color: root.dim
-      font.pixelSize: Style.font.caption
-      width: parent.width
-    }
-    PlainLabel {
-      visible: !!limitRow.forecast
-      text: root.forecastText(limitRow.forecast)
-      color: limitRow.forecast && limitRow.forecast.beforeReset ? Commons.Color.urgent : root.dim
-      font.pixelSize: Style.font.caption
-      font.bold: !!limitRow.forecast && limitRow.forecast.beforeReset
-      width: parent.width
-      wrapMode: Text.WordWrap
-      elide: Text.ElideNone
-    }
-  }
-
-  component KV: Item {
-    id: kv
-    property string key
-    property string value
-    property string hint: ""
-    width: parent ? parent.width : 0
-    implicitHeight: kvKey.implicitHeight
-    PlainLabel { id: kvKey; text: kv.key; color: root.dim; font.pixelSize: Style.font.bodySmall; anchors.left: parent.left }
-    PlainLabel {
-      id: kvValue
-      text: kv.value
-      font.pixelSize: Style.font.bodySmall
-      font.bold: true
-      anchors.right: parent.right
-      MouseArea { id: kvMouse; anchors.fill: parent; hoverEnabled: kv.hint !== "" }
-      PanelToolTip { visible: kvMouse.containsMouse && kv.hint !== ""; text: kv.hint; fontFamily: root.fontFamily }
-    }
-  }
-
-  component Stat: Column {
-    id: stat
-    property string label
-    property string value
-    width: statGrid.cellWidth
-    spacing: 0
-    PlainLabel { text: stat.value; font.pixelSize: Style.font.subtitle; font.bold: true; width: parent.width }
-    PlainLabel { text: stat.label; color: root.dim; font.pixelSize: Style.font.caption; width: parent.width }
-  }
-
-  component ShareList: Column {
-    id: share
-    property var rows: []
-    readonly property real total: (rows || []).reduce(function(a, r) { return a + (r.out || 0) }, 0) || 1
-    width: parent ? parent.width : 0
-    spacing: Style.space(6)
-
-    PlainLabel {
-      visible: !share.rows || share.rows.length === 0
-      text: strings.t("noData")
-      color: root.dim
-      font.pixelSize: Style.font.caption
-    }
-    Repeater {
-      model: share.rows
-      Column {
-        required property var modelData
-        width: share.width
-        spacing: Style.space(2)
-        Item {
-          width: parent.width
-          implicitHeight: shareName.implicitHeight
-          PlainLabel {
-            id: shareName
-            text: String(modelData.name || "?").replace(/^claude-/, "").slice(0, 60)
-            font.pixelSize: Style.font.bodySmall
-            anchors.left: parent.left
-            anchors.right: shareValue.left
-            anchors.rightMargin: Style.space(8)
-          }
-          PlainLabel {
-            id: shareValue
-            text: root.fmtTokens(modelData.out)
-            color: root.dim
-            font.pixelSize: Style.font.caption
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-          }
-        }
-        Meter { value: 100 * (modelData.out || 0) / share.total }
-      }
-    }
-  }
-
-  component SettingToggle: Toggle {
-    id: settingToggle
-    required property string name
-    width: parent ? parent.width : 0
-    checked: buddySettings[name] === true
-    hasCursor: root.cursorActive && root.focusSection === name
-    foreground: root.fg
-    fontFamily: root.fontFamily
-    onClicked: buddySettings.set(name, !buddySettings[name])
-    onHovered: function(isHovered) { if (isHovered) root.hoverCursor(settingToggle.name, -1) }
-  }
-
-  component OptionPill: Button {
-    id: pill
-    required property string section
-    required property int optionIndex
-    fontSize: Style.font.caption
-    foreground: root.fg
-    fontFamily: root.fontFamily
-    horizontalPadding: Style.spacing.xs
-    verticalPadding: Style.spacing.controlPaddingY
-    bordered: true
-    hasCursor: root.cursorActive && root.focusSection === section && root.selectedIndex === optionIndex
-    onHovered: function(isHovered) { if (isHovered) root.hoverCursor(pill.section, pill.optionIndex) }
-  }
 }

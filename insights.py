@@ -54,6 +54,61 @@ def forecast(samples, now, pct, resets):
     }
 
 
+# ---------- Warning before the limit ----------
+
+WARN_AHEAD_SECONDS = 45 * 60   # warn when the pace reaches 100 % this soon, before the reset
+WARN_PERCENT = 90              # or once this much is used, whatever the pace
+
+
+def limit_warning(samples, now, pct, resets, warned):
+    """{"pct", "at", "resetsAt"} to warn about the 5-hour limit now, or None.
+    Once per window: warned is the resetsAt of the last window warned about.
+    "at" is when the pace reaches 100 %, or None when it's the 90 % that warns."""
+    if not isinstance(pct, (int, float)) or pct >= 100 or not isinstance(resets, (int, float)):
+        return None
+    if isinstance(warned, (int, float)) and abs(warned - resets) <= SAME_WINDOW_SECONDS:
+        return None
+    f = forecast(samples, now, pct, resets)
+    soon = f is not None and f["beforeReset"] and f["at"] - now <= WARN_AHEAD_SECONDS
+    if not soon and pct < WARN_PERCENT:
+        return None
+    return {"pct": pct, "at": f["at"] if soon else None, "resetsAt": resets}
+
+
+# ---------- The week's pace ----------
+
+WEEK_SECONDS = 7 * 86400
+WEEK_AHEAD_POINTS = 10    # this far over the even pace warns
+WEEK_WARN_PERCENT = 25    # but not before this much of the week is used
+
+
+def week_pace(pct, resets, now):
+    """Where the weekly limit stands against an even pace to its reset:
+    {"expected", "ahead", "perDay", "daysLeft"}. expected is the percent used
+    by now at an even pace, ahead how many points over it (negative under),
+    perDay the percent a day left to spend until the reset. None without a
+    reset to go by."""
+    if not isinstance(pct, (int, float)) or not isinstance(resets, (int, float)) or resets <= now:
+        return None
+    left = min(WEEK_SECONDS, resets - now)
+    expected = 100.0 * (1 - left / WEEK_SECONDS)
+    days_left = left / 86400
+    per_day = max(0.0, 100.0 - pct) / max(days_left, 1 / 24)
+    return {"expected": round(expected, 1), "ahead": round(pct - expected, 1),
+            "perDay": round(per_day, 1), "daysLeft": round(days_left, 2)}
+
+
+def week_warning(pct, resets, now, warned):
+    """{"pct", "ahead", "perDay", "resetsAt"} to warn that the week goes too
+    fast, once per weekly window (warned: the resetsAt last warned about)."""
+    p = week_pace(pct, resets, now)
+    if p is None or pct >= 100 or pct < WEEK_WARN_PERCENT or p["ahead"] < WEEK_AHEAD_POINTS:
+        return None
+    if isinstance(warned, (int, float)) and abs(warned - resets) <= SAME_WINDOW_SECONDS:
+        return None
+    return {"pct": pct, "ahead": p["ahead"], "perDay": p["perDay"], "resetsAt": resets}
+
+
 # ---------- Today's timeline ----------
 
 # Modes worth a stretch on the timeline; "thinking" counts with the hat it

@@ -24,7 +24,7 @@ para KDE Plasma 6.
 | Planificando tareas | Sombrero de mago | Destellos |
 | Creando artifacts, skills, llamadas MCP | Boina | Pinta |
 | Compactando la conversación | — | Aplasta una caja de papeles |
-| Esperando tu permiso o respuesta | (se queda el sombrero) | Saluda, globo "!" |
+| Esperando tu permiso o respuesta | (se queda el sombrero) | Saluda, globo "!" con lo que quiere hacer ("Quiere ejecutar" y el comando) |
 | Falló una herramienta | — | Gota de sudor |
 | Terminó | Gorro de fiesta | Salta con estrellas |
 | Nada en 10 minutos | Gorro de dormir | Zzz |
@@ -40,6 +40,10 @@ para KDE Plasma 6.
   Claudito empieza a sudar antes. Al hacer clic muestra:
   - tu plan y tu cuenta (el email queda oculto hasta que haces clic)
   - los límites del plan: ventana de 5 horas y semanal, con cuándo se reinicia cada una
+  - el ritmo de la semana: una rayita marca dónde irías a un ritmo parejo hasta
+    el reinicio, y debajo cuánto puedes gastar por día y si vas por encima o por
+    debajo. Si vas 10 puntos por encima (pasado el 25 %), Claudito suda y te avisa
+    una vez esa semana
   - la sesión actual de Claude Code: nombre, modelo, proyecto, contexto usado,
     tiempo, líneas cambiadas y coste equivalente en API
   - la línea del día: una franja con lo que hizo Claude Code y cuándo, con el

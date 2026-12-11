@@ -27,6 +27,7 @@ Item {
   property bool wearOutfit: true
   property bool notifyWaiting: true
   property bool notifyDone: true
+  property bool notifyLimit: true
   // Body colour: one of skins ("accent" follows the Omarchy theme).
   property string skin: "coral"
   // A speech bubble over its head, or the classic caption under it; shown
@@ -56,6 +57,7 @@ Item {
     wearOutfit = s.wearOutfit !== false
     notifyWaiting = s.notifyWaiting !== false
     notifyDone = s.notifyDone !== false
+    notifyLimit = s.notifyLimit !== false
     skin = skins.indexOf(s.skin) >= 0 ? s.skin : "coral"
     caption = captions.indexOf(s.caption) >= 0 ? s.caption : "bubble"
     captionAuto = s.captionAuto === true
@@ -70,20 +72,37 @@ Item {
     return season === "none" ? "" : season === "auto" ? current : season
   }
 
-  function set(name, value) {
-    var next = { buddy: buddy, onTop: onTop, corner: corner, size: size, monitor: monitor,
-                 season: season, wearHat: wearHat, wearOutfit: wearOutfit,
-                 notifyWaiting: notifyWaiting, notifyDone: notifyDone, skin: skin, caption: caption,
-                 captionAuto: captionAuto, sounds: sounds, respectQuiet: respectQuiet,
-                 hideInGames: hideInGames }
-    next[name] = value
-    apply(JSON.stringify(next))
+  property string _queuedJson: ""
+
+  function _flushWrite(jsonText) {
     writer.command = ["sh", "-c", 'mkdir -p -m 700 "$1" && t="$(mktemp "$3.XXXXXX")" && printf "%s\\n" "$2" > "$t" && mv -f "$t" "$3"',
-                      "claudito", dir, JSON.stringify(next), path]
+                      "claudito", dir, jsonText, path]
     writer.running = true
   }
 
-  Process { id: writer }
+  function set(name, value) {
+    var next = { buddy: buddy, onTop: onTop, corner: corner, size: size, monitor: monitor,
+                 season: season, wearHat: wearHat, wearOutfit: wearOutfit,
+                 notifyWaiting: notifyWaiting, notifyDone: notifyDone, notifyLimit: notifyLimit, skin: skin, caption: caption,
+                 captionAuto: captionAuto, sounds: sounds, respectQuiet: respectQuiet,
+                 hideInGames: hideInGames }
+    next[name] = value
+    var payload = JSON.stringify(next)
+    apply(payload)
+    if (writer.running) _queuedJson = payload
+    else _flushWrite(payload)
+  }
+
+  Process {
+    id: writer
+    onExited: {
+      if (root._queuedJson !== "") {
+        var nextPayload = root._queuedJson
+        root._queuedJson = ""
+        root._flushWrite(nextPayload)
+      }
+    }
+  }
 
   // Shared with the other half of the plugin, which may rewrite it at any
   // time. Until the first change is saved there is no file, and the defaults

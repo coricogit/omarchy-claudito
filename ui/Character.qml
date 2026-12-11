@@ -67,14 +67,14 @@ Item {
   Timer {
     interval: 100 * root.frameStep
     repeat: true
-    running: root.visible && root.width > 0
+    running: root.visible && root.width > 0 && !Style.reduceMotion
     onTriggered: { root.frame += root.frameStep; canvas.requestPaint() }
   }
 
   Timer {
     interval: 3000 + Math.random() * 2500
     repeat: true
-    running: root.visible
+    running: root.visible && root.mode !== "sleep" && !Style.reduceMotion
     onTriggered: {
       interval = 3000 + Math.random() * 2500
       root.blinking = true

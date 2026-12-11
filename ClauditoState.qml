@@ -85,13 +85,23 @@ Item {
     case "create": return d ? strings.t("mode.create").arg(d) : strings.t("mode.createPlain")
     case "work": return t ? strings.t("mode.work").arg(t) : strings.t("mode.workPlain")
     case "compact": return strings.t("mode.compact")
-    case "waiting": return strings.t("mode.waiting")
+    case "waiting": return waitingLabel(t, d)
     case "oops": return strings.t("mode.oops")
     case "done": return strings.t("mode.done")
     case "idle": return strings.t("mode.idle")
     default: return strings.t("mode.sleep")
     }
   }
+
+  // While it waits for a permission: what it wants to do ("Wants to run"),
+  // from the mode of what it goes back to; the plain "Needs you!" otherwise.
+  function waitingLabel(t, d) {
+    if (!d || !t) return strings.t("mode.waiting")
+    var kinds = ["build", "terminal", "search", "explore", "lead", "create"]
+    return kinds.indexOf(resume) >= 0 ? strings.t("ask." + resume) : strings.t("ask.tool").arg(t)
+  }
+  // The command, file or search it asks for, shown under the label while it waits.
+  readonly property string waitingDetail: mode === "waiting" && tool !== "" ? detail : ""
 
   // The hat a session wears: while it waits, the one of what it goes back to.
   function hatOf(m, resumeMode) {
@@ -191,10 +201,14 @@ Item {
     onUpdated: viewFile.exists ? root.readView(viewFile.text) : root.show("sleep", "", root.session)
   }
 
-  // The clock for the limit's reset.
+  // The clock for the limit's reset. `now` only decides limitReached, so it
+  // runs only while a limit is reached, waking at the reset (at most a minute
+  // apart, so a suspend can't leave it late), and is set fresh whenever a new
+  // limit arrives.
+  onLimitChanged: root.now = Date.now() / 1000
   Timer {
-    interval: 1000
-    running: true
+    interval: Math.max(1000, Math.min(60000, ((root.limit.resetsAt || 0) - root.now) * 1000 + 500))
+    running: root.limitReached
     repeat: true
     onTriggered: root.now = Date.now() / 1000
   }

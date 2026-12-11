@@ -22,6 +22,7 @@ import focus  # noqa: E402
 import insights  # noqa: E402
 import limits  # noqa: E402
 import seasons  # noqa: E402
+import wake  # noqa: E402
 
 HOOK = os.path.join(ROOT, "claudito-hook")
 NOW = 1_000_000.0
@@ -220,7 +221,152 @@ class StatusLine(unittest.TestCase):
                 self.assertEqual(len(json.load(f)["pad"]), 50_000)
 
 
+class Wake(unittest.TestCase):
+    def timed(self, w, timeout, during=None):
+        start = time.monotonic()
+        if during:
+            import threading
+            threading.Timer(0.1, during).start()
+        w.wait(timeout)
+        return time.monotonic() - start
+
+    def test_wakes_for_wanted_files_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            w = wake.Watch([d], want=lambda folder, name: name == "state.json")
+            self.assertTrue(w.live)
+
+            def write(name):
+                tmp = os.path.join(d, ".tmp")
+                with open(tmp, "w") as f:
+                    f.write("x")
+                os.replace(tmp, os.path.join(d, name))
+
+            self.assertLess(self.timed(w, 5, lambda: write("state.json")), 2)
+            self.assertGreaterEqual(self.timed(w, 0.4, lambda: write("view.json")), 0.4)
+
+    def test_poke_and_timeout(self):
+        with tempfile.TemporaryDirectory() as d:
+            w = wake.Watch([d])
+            self.assertLess(self.timed(w, 5, w.poke), 2)
+            self.assertGreaterEqual(self.timed(w, 0.2), 0.2)
+
+    def test_folder_that_shows_up_later(self):
+        with tempfile.TemporaryDirectory() as d:
+            later = os.path.join(d, "later")
+            w = wake.Watch([later], missing=0.2)
+            self.assertLess(self.timed(w, 5), 1)   # missing: short waits until it exists
+            os.mkdir(later)
+            w.wait(0)
+            self.assertLess(self.timed(w, 5, lambda: open(os.path.join(later, "a"), "w").close()), 2)
+
+
+class LimitWarning(unittest.TestCase):
+    RESET = NOW + 2 * 3600
+
+    def samples(self, *points):
+        out = []
+        for ago, pct in points:
+            out = insights.record(out, NOW - ago, pct, self.RESET)
+        return out
+
+    def test_pace_reaching_it_soon_warns_with_the_time(self):
+        s = self.samples((1200, 50), (600, 60))   # 60 %/hour: 100 % in 30 min
+        w = insights.limit_warning(s, NOW, 70, self.RESET, None)
+        self.assertAlmostEqual(w["at"], NOW + 30 * 60, delta=1)
+        self.assertEqual((w["pct"], w["resetsAt"]), (70, self.RESET))
+
+    def test_slow_pace_waits_for_90(self):
+        s = self.samples((1200, 50), (600, 51))
+        self.assertIsNone(insights.limit_warning(s, NOW, 52, self.RESET, None))
+        w = insights.limit_warning([], NOW, 91, self.RESET, None)
+        self.assertEqual((w["pct"], w["at"]), (91, None))
+
+    def test_once_per_window(self):
+        self.assertIsNone(insights.limit_warning([], NOW, 95, self.RESET, self.RESET + 30))
+        self.assertIsNotNone(insights.limit_warning([], NOW, 95, self.RESET, self.RESET - 5 * 3600))
+
+    def test_nothing_to_warn_about(self):
+        self.assertIsNone(insights.limit_warning([], NOW, 100, self.RESET, None))   # already there
+        self.assertIsNone(insights.limit_warning([], NOW, 95, None, None))
+        self.assertIsNone(insights.limit_warning([], NOW, None, self.RESET, None))
+
+    def test_five_hour_from_the_status_line(self):
+        data = {"rate_limits": {"five_hour": {"used_percentage": 42, "resets_at": NOW + 60},
+                                "seven_day": {"used_percentage": 90, "resets_at": NOW + 600}}}
+        self.assertEqual(limits.five_hour(data, NOW), (42.0, NOW + 60))
+        self.assertEqual(limits.five_hour(data, NOW + 120), (0, None))   # it reset since
+        self.assertIsNone(limits.five_hour({"rate_limits": {}}, NOW))
+        self.assertIsNone(limits.five_hour(None, NOW))
+
+
+class WeekPace(unittest.TestCase):
+    def test_even_pace_halfway(self):
+        p = insights.week_pace(50, NOW + 3.5 * 86400, NOW)
+        self.assertEqual((p["expected"], p["ahead"], p["daysLeft"]), (50.0, 0.0, 3.5))
+        self.assertAlmostEqual(p["perDay"], 50 / 3.5, places=1)
+
+    def test_ahead_warns_once_per_week(self):
+        reset = NOW + 3.5 * 86400
+        w = insights.week_warning(62, reset, NOW, None)
+        self.assertEqual((w["pct"], w["ahead"], w["resetsAt"]), (62, 12.0, reset))
+        self.assertIsNone(insights.week_warning(62, reset, NOW, reset + 30))
+        self.assertIsNone(insights.week_warning(55, reset, NOW, None))    # only 5 points over
+        self.assertIsNone(insights.week_warning(20, NOW + 6.5 * 86400, NOW, None))   # too early to tell
+
+    def test_nothing_to_go_by(self):
+        self.assertIsNone(insights.week_pace(50, None, NOW))
+        self.assertIsNone(insights.week_pace(50, NOW - 1, NOW))
+        self.assertIsNone(insights.week_pace(None, NOW + 60, NOW))
+        self.assertIsNone(insights.week_warning(100, NOW + 86400, NOW, None))
+        self.assertEqual(insights.week_pace(100, NOW + 86400, NOW)["perDay"], 0.0)
+
+    def test_seven_day_from_the_status_line(self):
+        data = {"rate_limits": {"seven_day": {"used_percentage": 90, "resets_at": NOW + 600}}}
+        self.assertEqual(limits.seven_day(data, NOW), (90.0, NOW + 600))
+        self.assertIsNone(limits.seven_day({}, NOW))
+
+
 class Watch(unittest.TestCase):
+    def test_warns_once_before_the_limit(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = os.path.join(d, "claudito")
+            os.makedirs(folder, mode=0o700)
+            env = {**os.environ, "XDG_RUNTIME_DIR": d, "CLAUDE_CONFIG_DIR": os.path.join(d, "none"), "HOME": d}
+            resets = time.time() + 3600
+
+            def report(pct):
+                tmp = os.path.join(folder, ".s.tmp")
+                with open(tmp, "w") as f:
+                    json.dump({"rate_limits": {"five_hour": {"used_percentage": pct, "resets_at": resets}}}, f)
+                os.replace(tmp, os.path.join(folder, "statusline.json"))
+
+            def view():
+                try:
+                    with open(os.path.join(folder, "view.json"), encoding="utf-8") as f:
+                        return json.load(f)
+                except (OSError, ValueError):
+                    return {}
+
+            report(92)
+            p = subprocess.Popen([sys.executable, os.path.join(ROOT, "claudito-watch")], env=env,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                for _ in range(50):
+                    if view().get("limitWarn"):
+                        break
+                    time.sleep(0.1)
+                self.assertAlmostEqual(view()["limitWarn"], resets, delta=1)
+                report(95)   # same window: no second warning
+                time.sleep(1)
+            finally:
+                p.terminate()
+                out, err = p.communicate(timeout=10)
+            lines = [json.loads(l) for l in out.decode().splitlines()]
+            self.assertEqual([(l["kind"], l["pct"], l["at"]) for l in lines], [("limit", 92.0, None)])
+            self.assertEqual(err, b"")
+            with open(os.path.join(folder, "limit-warned.json"), encoding="utf-8") as f:
+                self.assertAlmostEqual(json.load(f)["resetsAt"], resets, delta=1)
+
     def test_follows_and_cleans_up(self):
         with tempfile.TemporaryDirectory() as d:
             folder = os.path.join(d, "claudito")

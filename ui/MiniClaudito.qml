@@ -1,4 +1,5 @@
 import QtQuick
+import qs.Commons
 
 // Tiny pixel Claudito for the panel. mood: "happy", "focus", "worried", "sleep".
 Item {
@@ -30,7 +31,7 @@ Item {
 
   Timer {
     interval: 3500 + Math.random() * 3000
-    running: root.mood !== "sleep"
+    running: root.visible && root.mood !== "sleep" && !Style.reduceMotion
     repeat: true
     onTriggered: { interval = 3500 + Math.random() * 3000; root.blink = true; unblink.restart() }
   }
