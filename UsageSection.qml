@@ -136,17 +136,40 @@ Column {
     Stat { plugin: part.plugin; label: part.strings.t("sessions"); value: part.plugin.periodData ? Commons.I18n.formatNumber(part.plugin.periodData.sessions || 0) : "–" }
   }
 
+  // Days before the first transcript have no data rather than no use: the
+  // chart starts at that day, says it is still gathering until it has 14,
+  // and waits for 3 before drawing anything.
+  readonly property int chartSpan: 14
+  readonly property var chartDays: {
+    var all = part.plugin.usage && Array.isArray(part.plugin.usage.daily) ? part.plugin.usage.daily.slice(-chartSpan) : []
+    var since = part.plugin.usage ? String(part.plugin.usage.dataSince || "") : ""
+    return since ? all.filter(function(d) { return String(d.day) >= since }) : all
+  }
+
   PlainLabel {
     plugin: part.plugin
-    text: part.strings.t("perDay")
+    text: part.chartDays.length >= part.chartSpan ? part.strings.t("perDay")
+      : part.strings.t("perDay.gathering").arg(Commons.I18n.formatNumber(part.chartDays.length)).arg(Commons.I18n.formatNumber(part.chartSpan))
     color: part.plugin.dim
     font.pixelSize: Style.font.caption
     width: parent.width
   }
 
+  PlainLabel {
+    plugin: part.plugin
+    visible: part.chartDays.length < 3
+    text: part.strings.t("perDay.soon")
+    color: part.plugin.dim
+    font.pixelSize: Style.font.caption
+    wrapMode: Text.WordWrap
+    elide: Text.ElideNone
+    width: parent.width
+  }
+
   Item {
     id: chart
-    readonly property var days: part.plugin.usage && Array.isArray(part.plugin.usage.daily) ? part.plugin.usage.daily.slice(-14) : []
+    visible: part.chartDays.length >= 3
+    readonly property var days: part.chartDays
     readonly property real maxOut: Math.max.apply(null, [1].concat(days.map(function(d) { return d.out || 0 })))
     width: parent.width
     height: Style.space(56)

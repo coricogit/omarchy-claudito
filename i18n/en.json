@@ -49,9 +49,9 @@
   "cacheRead": "From cache",
   "messages": "Replies",
   "sessions": "Sessions",
-  "perDay": "Tokens written per day (14 days)",
-  "projects": "Top projects (30 days)",
-  "models": "Models (30 days)",
+  "perDay": "Tokens written per day · 14 days",
+  "projects": "Top projects · 30 days",
+  "models": "Models · 30 days",
   "noData": "No usage yet",
   "openUsage": "Usage on claude.ai",
   "buddy": "Desktop buddy",
@@ -194,5 +194,7 @@
   "session.cost": "API equivalent",
   "session.timeHint": "%1 of it generating",
   "buddy.settings": "Buddy settings",
-  "buddy.back": "Back to the limits"
+  "buddy.back": "Back to the limits",
+  "perDay.gathering": "Tokens written per day · gathering, %1 of %2 days",
+  "perDay.soon": "The chart shows up once there are 3 days of data."
 }

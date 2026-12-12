@@ -838,6 +838,20 @@ class UsageActivity(unittest.TestCase):
         got = {x["id"]: x["got"] for x in a["achievements"]}
         self.assertEqual(got, {"streak7": False, "million": True, "sessions100": False, "nightOwl": True, "marathon": True})
 
+    def test_data_since_is_the_first_day_with_a_transcript(self):
+        import importlib.util
+        from importlib.machinery import SourceFileLoader
+        path = os.path.join(ROOT, "claudito-usage")
+        spec = importlib.util.spec_from_loader("claudito_usage", SourceFileLoader("claudito_usage", path))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        today = dt.date.today()
+        c = {"in": 1, "out": 2, "cacheW": 0, "cacheR": 0, "msgs": 1}
+        entries = [{"days": {(today - dt.timedelta(days=n)).isoformat(): {"p": {"m": c}} for n in (0, 4)}, "sessions": {}},
+                   {"days": {(today - dt.timedelta(days=2)).isoformat(): {"p": {"m": c}}}, "sessions": {}}]
+        self.assertEqual(mod.totals(entries)["dataSince"], (today - dt.timedelta(days=4)).isoformat())
+        self.assertEqual(mod.totals([])["dataSince"], "")
+
 
 if __name__ == "__main__":
     unittest.main()
