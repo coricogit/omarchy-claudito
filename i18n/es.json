@@ -49,7 +49,7 @@
   "cacheRead": "Desde caché",
   "messages": "Respuestas",
   "sessions": "Sesiones",
-  "perDay": "Tokens escritos por día (14 días)",
+  "perDay": "Tokens escritos por día · 14 días",
   "projects": "Proyectos con más uso (30 días)",
   "models": "Modelos (30 días)",
   "noData": "Sin uso todavía",
@@ -194,5 +194,7 @@
   "session.cost": "equiv. API",
   "session.timeHint": "%1 de ellos generando",
   "buddy.settings": "Ajustes del buddy",
-  "buddy.back": "Volver a los límites"
+  "buddy.back": "Volver a los límites",
+  "perDay.gathering": "Tokens escritos por día · recopilando, %1 de %2 días",
+  "perDay.soon": "El gráfico aparece cuando haya 3 días con datos."
 }
