@@ -579,10 +579,9 @@ Panel {
 
             PlainLabel {
               plugin: root
-              text: "󰚩  " + strings.t("buddy.settings").toUpperCase()
+              text: "󰚩  " + strings.t("buddy.settings")
               font.pixelSize: Style.font.caption
               font.bold: true
-              font.letterSpacing: 1.2
               color: root.dim
               width: parent.width
             }
