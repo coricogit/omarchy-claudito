@@ -14,6 +14,7 @@ Item {
   readonly property var seasons: ["auto", "spring", "summer", "autumn", "winter", "none"]
   readonly property var skins: ["coral", "kanagawa", "mint", "midnight", "accent"]
   readonly property var captions: ["bubble", "classic"]
+  readonly property var barStyles: ["compact", "dual", "live", "icon"]
 
   property bool buddy: true
   property bool onTop: false
@@ -32,6 +33,7 @@ Item {
   property bool notifyLimit: true
   // Body colour: one of skins ("accent" follows the Omarchy theme).
   property string skin: "coral"
+  property string barStyle: "dual"
   // A speech bubble over its head, or the classic caption under it; shown
   // always, or only for a few seconds when something happens.
   property string caption: "bubble"
@@ -63,6 +65,7 @@ Item {
     notifyDone = s.notifyDone !== false
     notifyLimit = s.notifyLimit !== false
     skin = skins.indexOf(s.skin) >= 0 ? s.skin : "coral"
+    barStyle = barStyles.indexOf(s.barStyle) >= 0 ? s.barStyle : "dual"
     caption = captions.indexOf(s.caption) >= 0 ? s.caption : "bubble"
     captionAuto = s.captionAuto === true
     sounds = s.sounds === true
@@ -90,7 +93,7 @@ Item {
     var next = { buddy: buddy, onTop: onTop, corner: corner, size: size, monitor: monitor,
                  season: season, wearHat: wearHat, wearOutfit: wearOutfit, wearFestive: wearFestive,
                  fetchLimits: fetchLimits,
-                 notifyWaiting: notifyWaiting, notifyDone: notifyDone, notifyLimit: notifyLimit, skin: skin, caption: caption,
+                 notifyWaiting: notifyWaiting, notifyDone: notifyDone, notifyLimit: notifyLimit, skin: skin, barStyle: barStyle, caption: caption,
                  captionAuto: captionAuto, sounds: sounds, respectQuiet: respectQuiet,
                  hideInGames: hideInGames }
     next[name] = value

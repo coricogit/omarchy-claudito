@@ -210,5 +210,15 @@
   "problem.signin": "it refuses the sign-in. Open Claude Code so it renews it.",
   "problem.server": "it answers with an error. Claudito keeps trying.",
   "problem.answer": "its answer changed and Claudito can't read it. Look for a new version.",
-  "problem.offline": "there's no connection. Claudito keeps trying."
+  "problem.offline": "there's no connection. Claudito keeps trying.",
+  "barStyle": "Bar style",
+  "barStyle.compact": "Compact (5h)",
+  "barStyle.dual": "Dual (5h · 7d)",
+  "barStyle.live": "Live status",
+  "barStyle.icon": "Icon only",
+  "bar.waiting": "Needs you",
+  "bar.working": "Working",
+  "session.focus": "Focus",
+  "tooltip.clicksSession": "Right-click: focus session · Middle-click: refresh",
+  "tooltip.clicksIdle": "Right-click: toggle buddy · Middle-click: refresh"
 }

@@ -17,11 +17,13 @@ Item {
   readonly property int gh: headRoom > 0 ? headRoom + 13 : 14
   readonly property real p: Math.max(1, Math.floor(Math.min(width / gw, height / gh)))
   property bool blink: false
+  property bool zPhase: false
   implicitWidth: gw * 2
   implicitHeight: gh * 2
 
   onMoodChanged: canvas.requestPaint()
   onBlinkChanged: canvas.requestPaint()
+  onZPhaseChanged: canvas.requestPaint()
   onClothesChanged: canvas.requestPaint()
   onHeadRoomChanged: canvas.requestPaint()
   onColorsChanged: canvas.requestPaint()
@@ -36,6 +38,13 @@ Item {
     onTriggered: { interval = 3500 + Math.random() * 3000; root.blink = true; unblink.restart() }
   }
   Timer { id: unblink; interval: 150; onTriggered: root.blink = false }
+  Timer {
+    interval: 900
+    running: root.visible && root.mood === "sleep" && !Style.reduceMotion
+    repeat: true
+    onTriggered: root.zPhase = !root.zPhase
+    onRunningChanged: if (!running) root.zPhase = false
+  }
 
   Canvas {
     id: canvas
@@ -78,6 +87,12 @@ Item {
         px(13, by, 3, 8, "#E67700")
         px(14, by + 1, 1, 4, "#FFF3BF")
         px(14, by + 6, 1, 1, "#FFF3BF")
+      } else if (m === "sleep") {
+        var zy = -root.headRoom + (root.zPhase ? 0 : 1)
+        var zc = root.zPhase ? "#7AA2F7" : "#A9B1D6"
+        px(13, zy, 3, 1, zc)
+        px(14, zy + 1, 1, 1, zc)
+        px(13, zy + 2, 3, 1, zc)
       }
     }
   }

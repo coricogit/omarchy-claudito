@@ -32,20 +32,46 @@ Column {
     width: parent.width
     spacing: Style.space(6)
 
-    Row {
+    Item {
       width: parent.width
-      spacing: Style.space(6)
-      Rectangle {
-        width: Style.space(7); height: width; radius: width / 2
+      implicitHeight: Math.max(sessionTitleRow.implicitHeight, focusBtn.visible ? focusBtn.implicitHeight : 0)
+
+      Row {
+        id: sessionTitleRow
+        anchors.left: parent.left
+        anchors.right: focusBtn.visible ? focusBtn.left : parent.right
+        anchors.rightMargin: focusBtn.visible ? Style.space(6) : 0
         anchors.verticalCenter: parent.verticalCenter
-        color: part.plugin.liveActive ? part.plugin.coral : Commons.Util.alpha(part.plugin.fg, 0.3)
+        spacing: Style.space(6)
+        Rectangle {
+          width: Style.space(7); height: width; radius: width / 2
+          anchors.verticalCenter: parent.verticalCenter
+          color: part.plugin.liveActive ? part.plugin.coral : Commons.Util.alpha(part.plugin.fg, 0.3)
+        }
+        PlainLabel {
+          plugin: part.plugin
+          text: part.plugin.live ? String(part.plugin.live.sessionName || part.plugin.live.project || "").slice(0, 80) : ""
+          font.pixelSize: Style.font.body
+          font.bold: true
+          width: parent.width - Style.space(13)
+        }
       }
-      PlainLabel {
-        plugin: part.plugin
-        text: part.plugin.live ? String(part.plugin.live.sessionName || part.plugin.live.project || "").slice(0, 80) : ""
-        font.pixelSize: Style.font.body
-        font.bold: true
-        width: parent.width - Style.space(13)
+
+      Button {
+        id: focusBtn
+        visible: part.plugin.canFocusSession
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        text: "󰖲 " + part.strings.t("session.focus")
+        fontSize: Style.font.caption
+        foreground: part.plugin.fg
+        accent: Commons.Color.accent
+        fontFamily: part.plugin.fontFamily
+        bordered: true
+        hasCursor: part.plugin.cursorActive && part.plugin.focusSection === "focusSession"
+        horizontalPadding: Style.space(7)
+        verticalPadding: Style.space(2)
+        onClicked: { part.plugin.focusActiveSession(); part.plugin.close() }
       }
     }
     PlainLabel {

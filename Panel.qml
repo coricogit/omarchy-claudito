@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
@@ -60,6 +61,7 @@ Panel {
   readonly property var week: limits.seven_day || null
   readonly property real fivePct: limitPct(five)
   readonly property real weekPct: limitPct(week)
+  readonly property real barPrimaryPct: fivePct >= 0 ? fivePct : weekPct
   // When the 5-hour window runs out at the pace of the last half hour, from
   // claudito-usage; null when it isn't climbing or the window has reset.
   readonly property var fiveForecast: five && five.forecast && typeof five.forecast.at === "number"
@@ -79,6 +81,8 @@ Panel {
   readonly property string season: buddySettings.seasonFor(claude.season, claude.holiday)
   readonly property string seasonHat: buddySettings.wearHat ? season : ""
   readonly property string seasonOutfit: buddySettings.wearOutfit ? season : ""
+  readonly property string miniWorkHat: (claude.busy || claude.mode === "waiting" || claude.mode === "done") ? claude.hat : ""
+  readonly property bool canFocusSession: claude.pids.length > 0 && claude.mode !== "sleep"
   readonly property real limitsAt: live ? (live.limitsUpdated || live.updated || 0) : 0
   readonly property bool limitsFresh: !!limitsAt && now - limitsAt < (live && live.limitsFrom ? 900 : 120)
   readonly property var limitsProblem: usage && usage.limitsProblem && usage.limitsProblem.since ? usage.limitsProblem : null
@@ -215,7 +219,70 @@ Panel {
   }
 
   function levelColor(v) {
-    return v >= 80 ? Commons.Color.urgent : fg
+    return v >= 80 ? Commons.Color.urgent : v >= 60 ? Commons.Color.warning : fg
+  }
+
+  function barModeShort(m) {
+    var known = ["build", "terminal", "search", "explore", "lead", "plan", "create", "work", "thinking"]
+    return known.indexOf(m) >= 0 ? strings.t("day.mode." + m) : strings.t("bar.working")
+  }
+
+  readonly property string barLabelText: {
+    var st = buddySettings.barStyle
+    if (st === "icon") return ""
+    var fiveStr = fivePct >= 0 ? pctText(fivePct) + (runningOut ? " → " + clockText(fiveForecast.at) : "") : ""
+    if (st === "dual") {
+      if (fivePct >= 0) return pctText(fivePct) + (weekPct >= 0 ? " · " + pctText(weekPct) : "") + (runningOut ? " → " + clockText(fiveForecast.at) : "")
+      return weekPct >= 0 ? pctText(weekPct) : ""
+    }
+    if (st === "live") {
+      if (claude.mode === "waiting")
+        return "! " + strings.t("bar.waiting") + (fivePct >= 0 ? " · " + pctText(fivePct) : "")
+      if (claude.busy) {
+        var mult = claude.agents.length > 0 ? " ×" + Commons.I18n.formatNumber(claude.agents.length + 1) : ""
+        return barModeShort(claude.mode) + mult + (fivePct >= 0 ? " · " + pctText(fivePct) : "")
+      }
+      return fiveStr
+    }
+    return fiveStr
+  }
+
+  readonly property color barLabelColor: {
+    if (buddySettings.barStyle === "live" && claude.mode === "waiting") return Commons.Color.urgent
+    if (buddySettings.barStyle === "live" && claude.busy) return Commons.Color.accent
+    if (barPrimaryPct >= 80 || runningOut || (fivePct < 0 && weekAhead)) return Commons.Color.urgent
+    if (barPrimaryPct >= 60) return Commons.Color.warning
+    return fg
+  }
+
+  property var pendingFocusPids: []
+  function focusActiveSession() {
+    if (!claude.pids || !claude.pids.length) return
+    pendingFocusPids = claude.pids
+    Hyprland.refreshToplevels()
+    focusSessionTimer.restart()
+  }
+  Timer {
+    id: focusSessionTimer
+    interval: 150
+    onTriggered: {
+      var list = Hyprland.toplevels ? Hyprland.toplevels.values : []
+      for (var p = 0; p < root.pendingFocusPids.length; p++) {
+        var best = null, bestOrder = 1e9
+        for (var i = 0; i < list.length; i++) {
+          var ipc = list[i] ? list[i].lastIpcObject : null
+          if (!ipc || Number(ipc.pid) !== root.pendingFocusPids[p]) continue
+          var order = ipc.focusHistoryID !== undefined ? Number(ipc.focusHistoryID) : 9999
+          if (order < bestOrder) { best = ipc; bestOrder = order }
+        }
+        if (best) {
+          var address = String(best.address || "")
+          if (/^0x[0-9a-f]+$/i.test(address))
+            Hyprland.dispatch('hl.dsp.focus({window = hl.get_window("address:' + address + '")})')
+          return
+        }
+      }
+    }
   }
 
   function planName() {
@@ -315,10 +382,10 @@ Panel {
   property bool cursorActive: false
   readonly property var sections: {
     var list = !connected ? ["connect"] : []
-    if (activeTab === "now") return list.concat(["web"])
+    if (activeTab === "now") return list.concat(canFocusSession ? ["focusSession", "web"] : ["web"])
     if (activeTab === "activity") return list.concat(["period", "web"])
     return list.concat(["buddy", "onTop", "monitor", "corner", "size",
-                        "skin", "caption", "captionAuto",
+                        "barStyle", "skin", "caption", "captionAuto",
                         "season", "wearHat", "wearOutfit", "wearFestive", "notifyWaiting", "notifyDone",
                         "notifyLimit", "sounds", "respectQuiet", "hideInGames", "fetchLimits"])
   }
@@ -337,6 +404,7 @@ Panel {
     else if (focusSection === "monitor") selectedIndex = Math.max(0, monitorIndex())
     else if (focusSection === "size") selectedIndex = buddySettings.sizes.indexOf(buddySettings.size)
     else if (focusSection === "season") selectedIndex = buddySettings.seasons.indexOf(buddySettings.season)
+    else if (focusSection === "barStyle") selectedIndex = buddySettings.barStyles.indexOf(buddySettings.barStyle)
     else if (focusSection === "skin") selectedIndex = buddySettings.skins.indexOf(buddySettings.skin)
     else if (focusSection === "caption") selectedIndex = buddySettings.captions.indexOf(buddySettings.caption)
     else selectedIndex = -1
@@ -345,6 +413,7 @@ Panel {
   function moveCursorH(dx) {
     var count = focusSection === "period" ? 3 : focusSection === "corner" ? 4 : focusSection === "size" ? 3
       : focusSection === "season" ? buddySettings.seasons.length
+      : focusSection === "barStyle" ? buddySettings.barStyles.length
       : focusSection === "skin" ? buddySettings.skins.length
       : focusSection === "caption" ? buddySettings.captions.length
       : focusSection === "monitor" ? Quickshell.screens.length + 1 : 0
@@ -353,15 +422,17 @@ Panel {
 
   function activateCursor() {
     if (focusSection === "period") period = selectedIndex
-    else if (["buddy", "onTop", "wearHat", "wearOutfit", "notifyWaiting", "notifyDone",
-              "notifyLimit", "captionAuto", "sounds", "respectQuiet", "hideInGames"].indexOf(focusSection) >= 0)
+    else if (["buddy", "onTop", "wearHat", "wearOutfit", "wearFestive", "notifyWaiting", "notifyDone",
+              "notifyLimit", "captionAuto", "sounds", "respectQuiet", "hideInGames", "fetchLimits"].indexOf(focusSection) >= 0)
       buddySettings.set(focusSection, !buddySettings[focusSection])
+    else if (focusSection === "barStyle") buddySettings.set("barStyle", buddySettings.barStyles[selectedIndex])
     else if (focusSection === "skin") buddySettings.set("skin", buddySettings.skins[selectedIndex])
     else if (focusSection === "caption") buddySettings.set("caption", buddySettings.captions[selectedIndex])
     else if (focusSection === "season") buddySettings.set("season", buddySettings.seasons[selectedIndex])
     else if (focusSection === "corner") buddySettings.set("corner", buddySettings.corners[selectedIndex])
     else if (focusSection === "size") buddySettings.set("size", buddySettings.sizes[selectedIndex])
     else if (focusSection === "monitor") buddySettings.set("monitor", monitorName(selectedIndex))
+    else if (focusSection === "focusSession") { focusActiveSession(); close() }
     else if (focusSection === "web") openUsage()
     else if (focusSection === "connect") connectClaude()
   }
@@ -407,12 +478,24 @@ Panel {
     bar: root.bar
     labelVisible: false
     hasVisualContent: true
+    active: buddySettings.barStyle === "live" && claude.mode === "waiting"
     fixedWidth: vertical ? -1 : barRow.implicitWidth + Style.space(12)
     fixedHeight: vertical ? barRow.implicitHeight + Style.space(10) : -1
     tooltipText: root.plainTip(strings.t("tooltip").arg(root.limitText(root.five)).arg(root.limitText(root.week))
       + (root.fiveForecast ? "\n" + root.forecastText(root.fiveForecast) : "")
-      + "\n" + claude.label)
-    onPressed: function(b) { root.toggle() }
+      + "\n" + claude.label
+      + "\n" + strings.t(root.canFocusSession ? "tooltip.clicksSession" : "tooltip.clicksIdle"))
+    onPressed: function(b) {
+      if (b === Qt.RightButton) {
+        if (root.canFocusSession) root.focusActiveSession()
+        else buddySettings.set("buddy", !buddySettings.buddy)
+      } else if (b === Qt.MiddleButton) {
+        root.refresh(true)
+        Quickshell.execDetached(["omarchy-shell", "-q", "corico.claudito", "poke"])
+      } else {
+        root.toggle()
+      }
+    }
 
     Row {
       id: barRow
@@ -431,8 +514,8 @@ Panel {
           height: gh
           mood: root.mood
           badge: claude.mode === "waiting"
-          clothes: Mini.clothes(root.seasonHat, root.seasonOutfit)
-          headRoom: root.seasonHat ? 3 : 0
+          clothes: Mini.clothes(root.seasonHat, root.seasonOutfit, root.miniWorkHat)
+          headRoom: Mini.hasHat(root.seasonHat, root.miniWorkHat) ? 3 : 0
           colors: root.skinColors
           // A one-pixel hop while Claude Code is working.
           y: claude.busy && hop.on && Style.duration(100) > 0 ? -1 : 0
@@ -449,16 +532,38 @@ Panel {
       }
 
       Text {
-        visible: root.fivePct >= 0 && !(root.bar && root.bar.vertical)
+        visible: root.barLabelText !== "" && !(root.bar && root.bar.vertical)
         anchors.verticalCenter: parent.verticalCenter
         textFormat: Text.PlainText
-        // "62% → 15:40" while the window would run out before it resets.
-        text: root.pctText(root.fivePct) + (root.runningOut ? " → " + root.clockText(root.fiveForecast.at) : "")
-        color: root.fivePct >= 80 || root.runningOut ? Commons.Color.urgent : root.fg
+        text: root.barLabelText
+        color: root.barLabelColor
         font.family: root.fontFamily
         font.pixelSize: Style.font.bodySmall
-        font.bold: root.fivePct >= 80 || root.runningOut
+        font.bold: root.barPrimaryPct >= 60 || root.runningOut || (buddySettings.barStyle === "live" && claude.mode === "waiting")
         renderType: Text.NativeRendering
+      }
+    }
+
+    // Subtle 2 px progress underline in Dual bar style.
+    Rectangle {
+      visible: buddySettings.barStyle === "dual" && root.barPrimaryPct >= 0 && !(root.bar && root.bar.vertical)
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.bottom: parent.bottom
+      anchors.leftMargin: Style.space(5)
+      anchors.rightMargin: Style.space(5)
+      anchors.bottomMargin: 1
+      height: 2
+      radius: 1
+      color: Commons.Util.alpha(root.fg, 0.14)
+
+      Rectangle {
+        height: parent.height
+        radius: 1
+        width: Math.max(2, Math.round(parent.width * Math.max(0, Math.min(100, root.barPrimaryPct)) / 100))
+        color: root.barPrimaryPct >= 80 || root.runningOut || (root.fivePct < 0 && root.weekAhead) ? Commons.Color.urgent
+          : root.barPrimaryPct >= 60 ? Commons.Color.warning : Commons.Color.accent
+        Behavior on width { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
       }
     }
   }

@@ -210,5 +210,15 @@
   "problem.signin": "no acepta el inicio de sesión. Abre Claude Code para que lo renueve.",
   "problem.server": "responde con un error. Claudito lo sigue intentando.",
   "problem.answer": "su respuesta ha cambiado y Claudito no la entiende. Busca una versión nueva.",
-  "problem.offline": "no hay conexión. Claudito lo sigue intentando."
+  "problem.offline": "no hay conexión. Claudito lo sigue intentando.",
+  "barStyle": "Estilo en la barra",
+  "barStyle.compact": "Compacto (5h)",
+  "barStyle.dual": "Dual (5h · 7d)",
+  "barStyle.live": "Estado en vivo",
+  "barStyle.icon": "Solo icono",
+  "bar.waiting": "Permiso",
+  "bar.working": "Trabajando",
+  "session.focus": "Ir a ventana",
+  "tooltip.clicksSession": "Clic der.: ir a la sesión · Clic medio: actualizar",
+  "tooltip.clicksIdle": "Clic der.: mostrar/ocultar buddy · Clic medio: actualizar"
 }

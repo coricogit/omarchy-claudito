@@ -19,6 +19,35 @@ Column {
 
   PlainLabel {
     plugin: part.plugin
+    text: part.strings.t("barStyle")
+    color: part.plugin.dim
+    font.pixelSize: Style.font.caption
+    width: parent.width
+  }
+  Grid {
+    id: barStyleRow
+    width: parent.width
+    columns: 2
+    spacing: Style.spacing.xs
+    readonly property real cellWidth: (width - spacing * (columns - 1)) / columns
+    Repeater {
+      model: part.plugin ? part.buddySettings.barStyles : []
+      OptionPill {
+        plugin: part.plugin
+        required property string modelData
+        required property int index
+        section: "barStyle"
+        optionIndex: index
+        width: barStyleRow.cellWidth
+        text: part.strings.t("barStyle." + modelData)
+        active: part.buddySettings.barStyle === modelData
+        onClicked: part.buddySettings.set("barStyle", modelData)
+      }
+    }
+  }
+
+  PlainLabel {
+    plugin: part.plugin
     text: part.strings.t("skin")
     color: part.plugin.dim
     font.pixelSize: Style.font.caption
