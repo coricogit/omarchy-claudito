@@ -75,10 +75,12 @@ para KDE Plasma 6.
   - **Haz clic** en un Claudito para ir a la ventana de la terminal o la app
     de su sesión; el principal lo hace mientras te espera o acaba de terminar,
     y si no, solo le das un toque.
-- **Estaciones**: Claudito se viste según la estación de donde vives (por el
-  país de tu zona horaria, así que acierta en los dos hemisferios). El gorro
-  sale cuando no lleva uno de trabajo; el traje, siempre. En el panel puedes
-  elegir otra estación o quitarle cualquiera de las dos prendas.
+- **Estaciones y fechas especiales**: Claudito se viste según la estación de
+  donde vives (por el país de tu zona horaria, así que acierta en los dos
+  hemisferios) y en fechas especiales (Navidad, Halloween, Día de Muertos,
+  San Valentín y fiestas patrias). El gorro sale cuando no lleva uno de
+  trabajo; el traje, siempre. En el panel puedes elegir otra estación o
+  desactivar fechas especiales o cualquiera de las dos prendas.
 
   | Estación | Gorro | Traje |
   |---|---|---|

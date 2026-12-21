@@ -10,6 +10,7 @@ Two sources:
 """
 import json
 import os
+import re
 
 TOOL_MODES = {"build", "terminal", "search", "explore", "lead", "plan", "create", "work"}
 BUSY_MODES = TOOL_MODES | {"thinking", "oops", "compact"}
@@ -44,14 +45,86 @@ def sessions_dir():
     return os.path.join(config, "sessions")
 
 
+def sessions_dirs():
+    """Every folder where a Claude Code keeps its running sessions."""
+    home = os.path.join(os.path.expanduser("~"), ".claude", "sessions")
+    out = []
+    for d in (sessions_dir(), home):
+        if d not in out and os.path.isdir(d):
+            out.append(d)
+    return out
+
+
 def _number(v):
     return v if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
 
 
+# Folder of a conversation that isn't in a project (scratch workspace).
+SCRATCH = re.compile(r"scratch-\d{4}-\d{2}-\d{2}-[0-9a-f]+", re.I)
+SCRATCH_NAME = "Claude"
+
+
+def is_scratch(project):
+    return bool(SCRATCH.fullmatch(project or ""))
+
+
+def project_label(project, live):
+    """What to call a session's project: the session's own name, for a
+    conversation in a scratch folder (whose name means nothing)."""
+    if not is_scratch(project):
+        return project
+    return ((live or {}).get("name") or "").strip()[:48] or SCRATCH_NAME
+
+
+def main_repo(d):
+    """The folder of the repository a git worktree belongs to, else None."""
+    try:
+        with open(os.path.join(d, ".git"), encoding="utf-8") as f:
+            line = f.readline().strip()
+    except OSError:
+        return None
+    if not line.startswith("gitdir:"):
+        return None
+    parent = os.path.dirname(os.path.normpath(os.path.join(d, line[7:].strip())))
+    if os.path.basename(parent) != "worktrees":
+        return None
+    return os.path.dirname(os.path.dirname(parent))
+
+
+def _project(cwd):
+    """The folder's name, or its repository's if it is a git worktree."""
+    cwd = (cwd or "").rstrip("\\/")
+    if not cwd:
+        return ""
+    return os.path.basename(main_repo(cwd) or cwd)
+
+
+# What a session's status in the registry means, for one the hook hasn't told about.
+REGISTRY_MODES = {"busy": "thinking", "waiting": "waiting", "idle": "idle"}
+
+
+def from_registry(live):
+    """A state.json-like entry for a running session the hook knows nothing of:
+    one started before Claudito's hooks were installed, or without hooks."""
+    mode = REGISTRY_MODES.get(live.get("status"), "idle")
+    return {"mode": mode, "tool": "", "detail": "", "project": live.get("project") or "",
+            "ts": live.get("since") or 0, "turn": live.get("since") if mode == "thinking" else 0,
+            "registry": True}
+
+
 def read_registry(folder=None, alive=None):
-    """{session id: {"status", "since", "desktop"}} of the sessions running now, or None
-    if this Claude Code doesn't keep them."""
-    folder = folder or sessions_dir()
+    """{session id: {"status", "since", "desktop", "pid", "project", "name"}} of the
+    sessions running now, or None if this Claude Code doesn't keep them."""
+    if folder is None:
+        folders = sessions_dirs()
+        if not folders:
+            return None
+        out = {}
+        for d in folders:
+            for sid, s in (read_registry(d, alive) or {}).items():
+                if sid not in out or s["since"] >= out[sid]["since"]:
+                    out[sid] = s
+        return out
     alive = alive or process_alive
     try:
         names = os.listdir(folder)
@@ -74,8 +147,11 @@ def read_registry(folder=None, alive=None):
         since = _number(d.get("statusUpdatedAt")) / 1000
         old = out.get(d["sessionId"])
         if not old or since >= old["since"]:
+            cwd = d.get("cwd") if isinstance(d.get("cwd"), str) else ""
             out[d["sessionId"]] = {"status": d.get("status"), "since": since,
-                                   "desktop": d.get("entrypoint") in DESKTOP, "pid": int(stem)}
+                                   "desktop": d.get("entrypoint") in DESKTOP, "pid": int(stem),
+                                   "project": _project(cwd),
+                                   "name": d.get("name") if isinstance(d.get("name"), str) else ""}
     return out
 
 
@@ -125,6 +201,10 @@ def session_mode(s, now, live=None, gone=False):
         return "waiting"
     if raw in BUSY_MODES and stopped:         # Esc: no Stop event
         return _resting(now - live["since"])
+    if raw in ("idle", "done", "wake", "sleep") and moved_on and status == "busy":
+        return "thinking"                     # at work again, though no hook said so
+    if raw in ("idle", "done", "wake", "sleep") and moved_on and status == "waiting":
+        return "waiting"
     if raw == "done":
         return "done" if age < DONE_SECONDS else _resting(age)
     if raw == "wake":
@@ -196,6 +276,11 @@ class Tracker:
             sessions = {}
         for sid in registry or ():
             self.seen[sid] = now
+        # Running sessions the hook never told about still count.
+        sessions = dict(sessions)
+        for sid, live in (registry or {}).items():
+            if sid not in sessions:
+                sessions[sid] = from_registry(live)
 
         views = {}
         for sid, s in sessions.items():
@@ -209,7 +294,7 @@ class Tracker:
                 "mode": mode,
                 "tool": str(s.get("tool") or ""),
                 "detail": str(s.get("detail") or ""),
-                "project": str(s.get("project") or ""),
+                "project": project_label(str(s.get("project") or ""), live),
                 "ts": _number(s.get("ts")),
                 "turn": _number(s.get("turn")),
                 "session": sid,

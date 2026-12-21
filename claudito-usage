@@ -18,31 +18,42 @@ import datetime as dt  # noqa: E402
 import glob
 import json
 import os
+import re
 import stat
 import subprocess
 import tempfile
 import time
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import daylog  # noqa: E402
 import insights  # noqa: E402
+import planusage  # noqa: E402
 
 HOME = os.path.expanduser("~")
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
 STATUSLINE = os.path.join(RUNTIME, "claudito", "statusline.json")
 USAGE_OUT = os.path.join(RUNTIME, "claudito", "usage.json")
+PLAN_CACHE = os.path.join(RUNTIME, "claudito", "plan.json")
 CACHE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "claudito")
 AUTH_CACHE = os.path.join(CACHE_DIR, "auth.json")
 FILES_CACHE = os.path.join(CACHE_DIR, "transcripts.json")
 CONFIG_DIR = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(HOME, ".claude")
 PROJECTS = os.path.join(CONFIG_DIR, "projects")
 LIMITS = os.path.join(RUNTIME, "claudito", "limits.json")
-TODAY = os.path.join(HOME, ".local", "state", "claudito", "today.json")
+STATE_DIR = os.path.join(HOME, ".local", "state", "claudito")
+TODAY = os.path.join(STATE_DIR, "today.json")
+SETTINGS = os.path.join(STATE_DIR, "omarchy.json")
 CACHE_VERSION = 3
 DAYS = 30
+SCRATCH = re.compile(r"scratch-\d{4}-\d{2}-\d{2}-[0-9a-f]+", re.I)
 
 
 def read_json(path, default=None):
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return default
@@ -64,7 +75,7 @@ def write_json(path, data):
     private_dir(d)
     fd, tmp = tempfile.mkstemp(dir=d, prefix=".claudito-", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f)
         os.replace(tmp, path)
     except BaseException:
@@ -151,6 +162,21 @@ def live():
 _roots = {}
 
 
+def main_repo(d):
+    """The repository a git worktree at `d` belongs to, or None (as in claudito-hook)."""
+    try:
+        with open(os.path.join(d, ".git"), encoding="utf-8") as f:
+            line = f.readline().strip()
+    except OSError:
+        return None
+    if not line.startswith("gitdir:"):
+        return None
+    parent = os.path.dirname(os.path.normpath(os.path.join(d, line[7:].strip())))
+    if os.path.basename(parent) != "worktrees":
+        return None
+    return os.path.dirname(os.path.dirname(parent))
+
+
 def project_of(cwd):
     """Name of the git repo containing cwd, or the folder itself."""
     cwd = (cwd or "").rstrip("/")
@@ -160,7 +186,10 @@ def project_of(cwd):
         d = cwd
         while d and d != "/" and not os.path.exists(os.path.join(d, ".git")):
             d = os.path.dirname(d)
-        _roots[cwd] = os.path.basename(d if d and d != "/" else cwd) or "~"
+        if d and d != "/":
+            d = main_repo(d) or d
+        name = os.path.basename(d if d and d != "/" else cwd) or "~"
+        _roots[cwd] = "Claude" if SCRATCH.fullmatch(name) else name
     return _roots[cwd]
 
 
@@ -356,10 +385,52 @@ def activity(entries, sessions, today):
     return {"calendar": calendar, "streak": streak, "best": best, "achievements": achievements}
 
 
+def fetch_limits_enabled():
+    settings = read_json(SETTINGS, {})
+    return not (isinstance(settings, dict) and settings.get("fetchLimits") is False)
+
+
+def today_summary(now):
+    """Today's timeline: combines live watcher log with transcripts so work
+    done before Claudito started or after a restart still shows up."""
+    watched = insights.summary(read_json(TODAY), now)
+    try:
+        from_transcripts = insights.summary(
+            daylog.today(daylog.transcript_paths(PROJECTS), now, project_of=project_of), now)
+    except Exception:
+        from_transcripts = {"spans": [], "totals": {}, "seconds": 0}
+    if from_transcripts.get("seconds", 0) > watched.get("seconds", 0):
+        return from_transcripts
+    return watched
+
+
 def main():
     now = time.time()
-    out = {"generated": now, "account": account(), "live": live(),
-           "today": insights.summary(read_json(TODAY), now)}
+    live_data = live()
+    problem = None
+    if fetch_limits_enabled():
+        saved = (live_data or {}).get("updated")
+        if not (live_data or {}).get("limits") or not isinstance(saved, (int, float)) \
+                or now - saved > planusage.STALE:
+            try:
+                plan = planusage.PlanUsage(PLAN_CACHE)
+                fetched, at = plan.latest(now)
+                live_data = planusage.merge(live_data, fetched, at, now)
+                problem = plan.problem()
+                five = ((live_data or {}).get("limits") or {}).get("five_hour")
+                if five and live_data.get("limitsFrom") == "anthropic":
+                    samples = read_json(LIMITS, [])
+                    samples = insights.record(samples if isinstance(samples, list) else [], now,
+                                              five["percent"], five["resetsAt"])
+                    try:
+                        write_json(LIMITS, samples)
+                    except OSError:
+                        pass
+                    five["forecast"] = insights.forecast(samples, now, five["percent"], five["resetsAt"])
+            except Exception:
+                pass
+    out = {"generated": now, "account": account(), "live": live_data, "limitsProblem": problem,
+           "today": today_summary(now)}
     out.update(totals(transcripts()))
     try:
         write_json(USAGE_OUT, out)

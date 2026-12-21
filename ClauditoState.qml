@@ -38,8 +38,9 @@ Item {
   property int moreOthers: 0
   // {pct, resetsAt} of the plan limit closest to running out, or {}.
   property var limit: ({})
-  // The season where you live, "" until it is known.
+  // The season where you live, and any special date (Christmas, Halloween…), "" until known.
   property string season: ""
+  property string holiday: ""
   property real now: Date.now() / 1000
 
   readonly property bool busy: toolModes.indexOf(mode) >= 0 || mode === "thinking" || mode === "compact"
@@ -155,6 +156,7 @@ Item {
     detail = clean(v.detail, 60)
     project = clean(v.project, 60)
     season = clean(v.season, 10)
+    holiday = clean(v.holiday, 16)
     resume = clean(v.resume, 20)
     ts = num(v.ts)
     turn = num(v.turn)

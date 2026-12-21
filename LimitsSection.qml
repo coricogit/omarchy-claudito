@@ -59,10 +59,25 @@ Column {
 
   PlainLabel {
     plugin: part.plugin
-    visible: (!!part.plugin.five || !!part.plugin.week) && !!part.plugin.live && !part.plugin.liveActive
-    text: part.strings.t("staleLimits").arg(part.plugin.live && part.plugin.live.updated ? part.plugin.fmtDuration(part.plugin.now - part.plugin.live.updated) : "")
+    visible: (!!part.plugin.five || !!part.plugin.week) && !!part.plugin.limitsAt && !part.plugin.limitsFresh
+    text: part.strings.t("staleLimits").arg(part.plugin.limitsAt ? part.plugin.fmtDuration(part.plugin.now - part.plugin.limitsAt) : "")
     color: part.plugin.dim
     font.pixelSize: Style.font.caption
+    width: parent.width
+  }
+
+  PlainLabel {
+    plugin: part.plugin
+    visible: !!part.plugin.limitsProblem
+    text: part.plugin.limitsProblem
+      ? part.strings.t("limitsProblem")
+          .arg(part.plugin.fmtDuration(part.plugin.now - part.plugin.limitsProblem.since))
+          .arg(part.strings.t("problem." + part.plugin.limitsProblem.kind))
+      : ""
+    color: Commons.Color.warning
+    font.pixelSize: Style.font.caption
+    wrapMode: Text.WordWrap
+    elide: Text.ElideNone
     width: parent.width
   }
 }

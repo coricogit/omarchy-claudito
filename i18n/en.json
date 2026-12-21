@@ -88,6 +88,13 @@
   "season.hatHint": "Worn when Claudito has no work hat on",
   "season.outfit": "Seasonal outfit",
   "season.outfitHint": "Worn all the time",
+  "season.festive": "Special dates",
+  "season.festiveHint": "Christmas, Halloween, Day of the Dead, Valentine's Day and local holidays",
+  "season.christmas": "Christmas",
+  "season.halloween": "Halloween",
+  "season.muertos": "Day of the Dead",
+  "season.valentine": "Valentine's Day",
+  "season.patrias": "National holiday",
   "notify": "Notifications",
   "notify.onWaiting": "When Claude needs you",
   "notify.onWaitingHint": "If it has been waiting for you for more than 5 seconds",
@@ -196,5 +203,12 @@
   "buddy.settings": "Buddy settings",
   "buddy.back": "Back to the limits",
   "perDay.gathering": "Tokens written per day · gathering, %1 of %2 days",
-  "perDay.soon": "The chart shows up once there are 3 days of data."
+  "perDay.soon": "The chart shows up once there are 3 days of data.",
+  "fetchLimits": "Fetch limits from Anthropic",
+  "fetchLimitsHint": "When no terminal status line is reporting, asks Anthropic at most every 5 min using Claude Code's sign-in (read-only)",
+  "limitsProblem": "No limits from Anthropic for %1: %2",
+  "problem.signin": "it refuses the sign-in. Open Claude Code so it renews it.",
+  "problem.server": "it answers with an error. Claudito keeps trying.",
+  "problem.answer": "its answer changed and Claudito can't read it. Look for a new version.",
+  "problem.offline": "there's no connection. Claudito keeps trying."
 }

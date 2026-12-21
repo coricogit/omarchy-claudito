@@ -32,7 +32,7 @@ Scope {
   BuddySettings { id: settings }
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
-  readonly property string season: settings.seasonFor(claude.season)
+  readonly property string season: settings.seasonFor(claude.season, claude.holiday)
   readonly property string seasonHat: settings.wearHat ? season : ""
   readonly property string seasonOutfit: settings.wearOutfit ? season : ""
   readonly property var skinColors: Skins.colors(settings.skin, Skins.hexOf(Commons.Color.accent))

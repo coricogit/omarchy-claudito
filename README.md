@@ -73,10 +73,12 @@ widgets.
   - **Click** a Claudito to go to its session's terminal or app window; the
     main one does that while it waits for you or has just finished, and
     otherwise you just poke it.
-- **Seasons**: Claudito dresses for the season where you live (from the country
-  of your time zone, so it is right in both hemispheres). The hat shows when it
-  has no work hat on; the outfit, always. The panel picks another season or
-  takes either piece off.
+- **Seasons & special dates**: Claudito dresses for the season where you live
+  (from the country of your time zone, so it is right in both hemispheres), and
+  for special dates (Christmas, Halloween, Day of the Dead, Valentine's Day,
+  and local holidays). The hat shows when it has no work hat on; the outfit,
+  always. The panel picks another season or toggles special dates and each
+  piece off.
 
   | Season | Hat | Outfit |
   |---|---|---|

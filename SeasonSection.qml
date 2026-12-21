@@ -41,4 +41,5 @@ Column {
 
   SettingToggle { plugin: part.plugin; name: "wearHat"; label: part.strings.t("season.hat"); description: part.strings.t("season.hatHint") }
   SettingToggle { plugin: part.plugin; name: "wearOutfit"; label: part.strings.t("season.outfit"); description: part.strings.t("season.outfitHint") }
+  SettingToggle { plugin: part.plugin; name: "wearFestive"; label: part.strings.t("season.festive"); description: part.strings.t("season.festiveHint") }
 }

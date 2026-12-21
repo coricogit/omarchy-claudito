@@ -505,7 +505,8 @@ class Registry(unittest.TestCase):
             put("4.json", "[]")
             put("5.secret.key", "x")
             got = activity.read_registry(d, alive=lambda pid, started: pid != 2)
-            self.assertEqual(got, {"a": {"status": "busy", "since": 5.0, "desktop": False, "pid": 1}})
+            self.assertEqual(got, {"a": {"status": "busy", "since": 5.0, "desktop": False, "pid": 1,
+                                         "project": "", "name": ""}})
             put("1.json", json.dumps({"sessionId": "a", "entrypoint": "claude-desktop"}))
             self.assertTrue(activity.read_registry(d, alive=lambda pid, started: pid == 1)["a"]["desktop"])
         self.assertIsNone(activity.read_registry(os.path.join(d, "nope")))
@@ -851,6 +852,102 @@ class UsageActivity(unittest.TestCase):
                    {"days": {(today - dt.timedelta(days=2)).isoformat(): {"p": {"m": c}}}, "sessions": {}}]
         self.assertEqual(mod.totals(entries)["dataSince"], (today - dt.timedelta(days=4)).isoformat())
         self.assertEqual(mod.totals([])["dataSince"], "")
+
+
+class WindowsPorts(unittest.TestCase):
+    def test_holidays_by_date_and_country(self):
+        self.assertEqual(seasons.holiday_on(dt.date(2026, 12, 20), "US"), "christmas")
+        self.assertEqual(seasons.holiday_on(dt.date(2027, 1, 5), "MX"), "christmas")
+        self.assertEqual(seasons.holiday_on(dt.date(2026, 10, 31), "US"), "halloween")
+        self.assertEqual(seasons.holiday_on(dt.date(2026, 11, 2), "MX"), "muertos")
+        self.assertEqual(seasons.holiday_on(dt.date(2026, 11, 2), "US"), "")
+        self.assertEqual(seasons.holiday_on(dt.date(2026, 9, 15), "MX"), "patrias")
+        self.assertEqual(seasons.holiday_on(dt.date(2026, 9, 15), "ES"), "")
+        self.assertEqual(seasons.holiday_on(dt.date(2026, 2, 14), "US"), "valentine")
+        self.assertEqual(seasons.holiday_on(dt.date(2026, 5, 10), "MX"), "")
+
+    def test_worktree_and_scratch_project_names(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = os.path.join(d, "my-app")
+            wt = os.path.join(d, "wt-random-123")
+            os.makedirs(os.path.join(repo, ".git", "worktrees", "wt-random-123"))
+            os.makedirs(wt)
+            with open(os.path.join(wt, ".git"), "w", encoding="utf-8") as f:
+                f.write(f"gitdir: {os.path.join(repo, '.git', 'worktrees', 'wt-random-123')}\n")
+            self.assertEqual(activity.main_repo(wt), repo)
+            self.assertEqual(activity._project(wt), "my-app")
+        self.assertTrue(activity.is_scratch("scratch-2026-12-20-4d58fa"))
+        self.assertEqual(activity.project_label("scratch-2026-12-20-4d58fa", {"name": "Quick question"}), "Quick question")
+        self.assertEqual(activity.project_label("scratch-2026-12-20-4d58fa", {}), "Claude")
+
+    def test_registry_only_session_appears_in_tracker(self):
+        reg = {"s-old": {"status": "busy", "since": NOW, "desktop": False, "pid": 42,
+                         "project": "demo", "name": ""}}
+        shown, views = activity.Tracker().update("", reg, NOW + 1)
+        self.assertEqual(shown["session"], "s-old")
+        self.assertEqual(shown["mode"], "thinking")
+        self.assertEqual(shown["project"], "demo")
+        self.assertIn("s-old", views)
+
+    def test_planusage_parse_cache_problem_and_merge(self):
+        import urllib.error
+        import planusage
+
+        parsed = planusage.parse({
+            "five_hour": {"utilization": 42.5, "resets_at": "2026-12-21T09:49:59.5+00:00"},
+            "seven_day": {"utilization": 18, "resets_at": "2026-12-27T00:00:00Z"},
+        })
+        self.assertEqual(parsed["five_hour"]["percent"], 42.5)
+        self.assertIsInstance(parsed["five_hour"]["resetsAt"], float)
+        self.assertEqual(parsed["seven_day"]["percent"], 18)
+
+        with tempfile.TemporaryDirectory() as d:
+            cache = os.path.join(d, "plan.json")
+            calls = []
+
+            def fail(_tok):
+                calls.append(1)
+                raise urllib.error.HTTPError(planusage.URL, 401, "Unauthorized", {}, None)
+
+            p = planusage.PlanUsage(cache, ask=fail, token_of=lambda _now: "tok")
+            p.latest(1000)
+            self.assertIsNone(p.problem())
+            p.latest(1000 + planusage.AFTER_ERROR)
+            self.assertIsNone(p.problem())
+            p.latest(1000 + 2 * planusage.AFTER_ERROR)
+            prob = p.problem()
+            self.assertIsNotNone(prob)
+            self.assertEqual(prob["kind"], "signin")
+            self.assertEqual(prob["failures"], 3)
+
+            # A good answer clears the problem and merges into live.
+            ok = planusage.PlanUsage(
+                cache,
+                ask=lambda _tok: {"five_hour": {"utilization": 55, "resets_at": "2026-12-21T10:00:00Z"}},
+                token_of=lambda _now: "tok",
+            )
+            lims, at = ok.latest(1000 + 3 * planusage.AFTER_ERROR)
+            self.assertIsNone(ok.problem())
+            merged = planusage.merge(None, lims, at, at)
+            self.assertEqual(merged["limits"]["five_hour"]["percent"], 55)
+            self.assertEqual(merged["limitsFrom"], "anthropic")
+
+    def test_daylog_builds_spans_from_transcript(self):
+        import daylog
+        lines = [
+            json.dumps({"type": "user", "timestamp": "2026-12-20T10:00:00Z", "sessionId": "s1",
+                        "cwd": "/tmp/app", "message": {"content": "hi"}}),
+            json.dumps({"type": "assistant", "timestamp": "2026-12-20T10:00:10Z", "sessionId": "s1",
+                        "cwd": "/tmp/app", "message": {"content": [{"type": "tool_use", "name": "Edit"}]}}),
+            json.dumps({"type": "user", "timestamp": "2026-12-20T10:00:40Z", "sessionId": "s1",
+                        "cwd": "/tmp/app", "message": {"content": [{"type": "tool_result"}]}}),
+        ]
+        evs = daylog.events(lines)
+        start = dt.datetime(2026, 12, 20, 0, 0, tzinfo=dt.timezone.utc).timestamp()
+        end = dt.datetime(2026, 12, 20, 23, 59, tzinfo=dt.timezone.utc).timestamp()
+        spans = daylog.spans_of(evs, start, end)
+        self.assertEqual(len(spans), 2)
+        self.assertEqual([(s[2], s[1] - s[0]) for s in spans], [("thinking", 10), ("build", 30)])
 
 
 if __name__ == "__main__":

@@ -22,4 +22,5 @@ Column {
   SettingToggle { plugin: part.plugin; name: "sounds"; label: part.strings.t("sounds"); description: part.strings.t("soundsHint") }
   SettingToggle { plugin: part.plugin; name: "respectQuiet"; label: part.strings.t("respectQuiet"); description: part.strings.t("respectQuietHint") }
   SettingToggle { plugin: part.plugin; name: "hideInGames"; label: part.strings.t("hideInGames"); description: part.strings.t("hideInGamesHint") }
+  SettingToggle { plugin: part.plugin; name: "fetchLimits"; label: part.strings.t("fetchLimits"); description: part.strings.t("fetchLimitsHint") }
 }

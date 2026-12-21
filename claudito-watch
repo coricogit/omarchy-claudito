@@ -25,6 +25,7 @@ import chimes  # noqa: E402
 import focus  # noqa: E402
 import insights  # noqa: E402
 import limits  # noqa: E402
+import planusage  # noqa: E402
 import seasons  # noqa: E402
 
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
@@ -32,6 +33,7 @@ DIR = os.path.join(RUNTIME, "claudito")
 STATE = os.path.join(DIR, "state.json")
 VIEW = os.path.join(DIR, "view.json")
 STATUSLINE = os.path.join(DIR, "statusline.json")
+PLAN_CACHE = os.path.join(DIR, "plan.json")
 LIMITS = os.path.join(DIR, "limits.json")          # claudito-usage's samples of the 5-hour limit
 WARNED = os.path.join(DIR, "limit-warned.json")    # the window last warned about
 DAY_DIR = os.path.join(os.path.expanduser("~"), ".local", "state", "claudito")
@@ -56,7 +58,7 @@ def read_state():
 def write_view(text):
     fd, tmp = tempfile.mkstemp(dir=DIR, prefix=".view-", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
         os.replace(tmp, VIEW)
     except BaseException:
@@ -77,7 +79,7 @@ def write_day(log):
     os.makedirs(DAY_DIR, mode=0o700, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=DAY_DIR, prefix=".today-", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(log, f)
         os.replace(tmp, DAY_LOG)
     except BaseException:
@@ -102,7 +104,7 @@ def read_json(path, default):
 def write_private(path, data):
     fd, tmp = tempfile.mkstemp(dir=DIR, prefix=".claudito-", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f)
         os.replace(tmp, path)
     except BaseException:
@@ -110,11 +112,24 @@ def write_private(path, data):
         raise
 
 
-def build_view(view, views, season, limit, pids, limit_warn=0):
+def load_limits_status(now):
+    """Status line limits if fresh, else cached Anthropic limits from plan.json."""
+    status = limits.load(STATUSLINE)
+    saved = status.get("_saved") if isinstance(status, dict) else None
+    has_own = bool(limits.rows(status, now))
+    if has_own and isinstance(saved, (int, float)) and now - saved <= planusage.STALE:
+        return status
+    fetched, at = planusage.PlanUsage(PLAN_CACHE).cached()
+    if fetched and at and (not has_own or not isinstance(saved, (int, float)) or at > saved):
+        return planusage.as_statusline(fetched, at)
+    return status
+
+
+def build_view(view, views, season, limit, pids, limit_warn=0, holiday=""):
     """The text of view.json: the session shown, the other awake ones beside
     it, its subagents, the summary of its last turn and the plan limit."""
     others, more = activity.crowd(views or {}, view)
-    out = {**trimmed(view, pids), "season": season,
+    out = {**trimmed(view, pids), "season": season, "holiday": holiday,
            "ts": view["ts"], "turn": view["turn"],
            "agents": [{k: a[k] for k in ("id", "mode", "detail", "type")} for a in view.get("agents") or []],
            "stats": view.get("stats") or {},
@@ -158,10 +173,10 @@ def main():
         traceback.print_exc()
     lineage = {}   # pid -> its ancestors, which don't change while it runs
     sessions = activity.sessions_dir()
-    # What wakes it: the hook's state, the status line's limits and Claude
-    # Code's session files; not the files it writes itself.
+    # What wakes it: the hook's state, the status line's limits, cached plan
+    # limits, and Claude Code's session files; not the files it writes itself.
     watch = wake.Watch([DIR, sessions], want=lambda folder, name: (
-        name in ("state.json", "statusline.json") if folder == DIR else name.endswith(".json")))
+        name in ("state.json", "statusline.json", "plan.json") if folder == DIR else name.endswith(".json")))
     asleep = False
 
     def pids(pid):
@@ -173,7 +188,7 @@ def main():
             lineage[pid] = focus.ancestors(pid)
         return lineage[pid]
 
-    written, season, season_at, failed = None, "", 0.0, False
+    written, season, holiday, season_at, failed = None, "", "", 0.0, False
     # The 5-hour limit's pace, from what claudito-usage saw before this started.
     pace = read_json(LIMITS, [])
     pace = pace if isinstance(pace, list) else []
@@ -189,7 +204,7 @@ def main():
             now = time.time()
             try:
                 if abs(now - season_at) >= SEASON_SECONDS:
-                    season, season_at = seasons.current(), now
+                    season, holiday, season_at = seasons.current(), seasons.current_holiday(), now
                 text = read_state()
                 if text is not None:
                     view, views = tracker.update(text, activity.read_registry(), now)
@@ -197,7 +212,7 @@ def main():
                         and all(v["mode"] == "sleep" for v in views.values())
                     told = notifier.update(views, now) if views is not None else []
                     heard = sounds.update(views, now) if views is not None else []
-                    status = limits.load(STATUSLINE)
+                    status = load_limits_status(now)
                     five = limits.five_hour(status, now)
                     if five:
                         pace = insights.record(pace, now, *five)
@@ -220,7 +235,7 @@ def main():
                                 pass
                             print(json.dumps({"kind": "weekLimit", **warn}), flush=True)
                     out = build_view(view, views, season, limits.closest(limits.rows(status, now)), pids,
-                                     warned or 0)
+                                     warned or 0, holiday=holiday)
                     if out != written:
                         write_view(out)
                         written = out

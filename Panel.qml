@@ -76,9 +76,12 @@ Panel {
   }
   readonly property bool weekAhead: !!weekPace && weekPct >= 25 && weekPace.ahead >= 10
   readonly property bool strained: fivePct >= 80 || weekPct >= 80 || runningOut || weekAhead
-  readonly property string season: buddySettings.seasonFor(claude.season)
+  readonly property string season: buddySettings.seasonFor(claude.season, claude.holiday)
   readonly property string seasonHat: buddySettings.wearHat ? season : ""
   readonly property string seasonOutfit: buddySettings.wearOutfit ? season : ""
+  readonly property real limitsAt: live ? (live.limitsUpdated || live.updated || 0) : 0
+  readonly property bool limitsFresh: !!limitsAt && now - limitsAt < (live && live.limitsFrom ? 900 : 120)
+  readonly property var limitsProblem: usage && usage.limitsProblem && usage.limitsProblem.since ? usage.limitsProblem : null
   readonly property bool liveActive: !!(live && live.updated && now - live.updated < 120)
   readonly property var periodData: usage && usage.periods ? usage.periods[["today", "week", "month"][period]] : null
 
@@ -158,8 +161,11 @@ Panel {
   }
 
   function seasonLabel(name) {
-    if (name === "auto" && claude.season)
-      return strings.t("season.autoNow").arg(strings.t("season." + claude.season).toLowerCase())
+    if (name === "auto") {
+      var active = (buddySettings.wearFestive && claude.holiday) ? claude.holiday : claude.season
+      if (active)
+        return strings.t("season.autoNow").arg(strings.t("season." + active).toLowerCase())
+    }
     return strings.t("season." + name)
   }
 
@@ -313,8 +319,8 @@ Panel {
     if (activeTab === "activity") return list.concat(["period", "web"])
     return list.concat(["buddy", "onTop", "monitor", "corner", "size",
                         "skin", "caption", "captionAuto",
-                        "season", "wearHat", "wearOutfit", "notifyWaiting", "notifyDone",
-                        "notifyLimit", "sounds", "respectQuiet", "hideInGames"])
+                        "season", "wearHat", "wearOutfit", "wearFestive", "notifyWaiting", "notifyDone",
+                        "notifyLimit", "sounds", "respectQuiet", "hideInGames", "fetchLimits"])
   }
   onActiveTabChanged: {
     if (sections.indexOf(focusSection) < 0 && sections.length > 0) {

@@ -25,6 +25,8 @@ Item {
   property string season: "auto"
   property bool wearHat: true
   property bool wearOutfit: true
+  property bool wearFestive: true
+  property bool fetchLimits: true
   property bool notifyWaiting: true
   property bool notifyDone: true
   property bool notifyLimit: true
@@ -55,6 +57,8 @@ Item {
     season = seasons.indexOf(s.season) >= 0 ? s.season : "auto"
     wearHat = s.wearHat !== false
     wearOutfit = s.wearOutfit !== false
+    wearFestive = s.wearFestive !== false
+    fetchLimits = s.fetchLimits !== false
     notifyWaiting = s.notifyWaiting !== false
     notifyDone = s.notifyDone !== false
     notifyLimit = s.notifyLimit !== false
@@ -67,9 +71,11 @@ Item {
     loaded = true
   }
 
-  // The season to dress for ("" for none), given the one it is now.
-  function seasonFor(current) {
-    return season === "none" ? "" : season === "auto" ? current : season
+  // The season or special date to dress for ("" for none).
+  function seasonFor(current, holiday) {
+    if (season === "none") return ""
+    if (season !== "auto") return season
+    return (wearFestive && holiday) ? holiday : current
   }
 
   property string _queuedJson: ""
@@ -82,7 +88,8 @@ Item {
 
   function set(name, value) {
     var next = { buddy: buddy, onTop: onTop, corner: corner, size: size, monitor: monitor,
-                 season: season, wearHat: wearHat, wearOutfit: wearOutfit,
+                 season: season, wearHat: wearHat, wearOutfit: wearOutfit, wearFestive: wearFestive,
+                 fetchLimits: fetchLimits,
                  notifyWaiting: notifyWaiting, notifyDone: notifyDone, notifyLimit: notifyLimit, skin: skin, caption: caption,
                  captionAuto: captionAuto, sounds: sounds, respectQuiet: respectQuiet,
                  hideInGames: hideInGames }
