@@ -30,6 +30,15 @@ Item {
   property var agents: []
   // What the last turn did: {add, del, files, cmds, errs}, or {}.
   property var stats: ({})
+  // {done, total} of its to-do list, or {}.
+  property var tasks: ({})
+  // The permission request that can be answered from here {id, tool, text}, or {}.
+  // A new one can't be clicked at once: the click may have been for the last one.
+  property var ask: ({})
+  property string answeredId: ""
+  readonly property bool asking: mode === "waiting" && !!ask.id
+  readonly property bool askReady: asking && !askSettle.running
+  Timer { id: askSettle; interval: 700 }
   // The process of the session and its parents, to find its window.
   property var pids: []
   // The other awake sessions [{session, mode, tool, detail, project, resume, pids}]
@@ -50,6 +59,9 @@ Item {
   readonly property bool limitReached: limitPct >= 100 && (limit.resetsAt || 0) > now
   // At the limit Claude Code can't work: Claudito naps until the reset.
   readonly property string shownMode: limitReached && ["idle", "sleep", "done"].indexOf(mode) >= 0 ? "sleep" : mode
+  // "Task 4 of 7": the one it is on, while it works or waits.
+  readonly property int taskTotal: tasks.total > 1 && (busy || mode === "waiting" || mode === "oops") ? tasks.total : 0
+  readonly property int taskNow: Math.min(taskTotal, (tasks.done || 0) + 1)
   readonly property bool summary: mode === "done" && Object.keys(stats).length > 0
 
   readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || ("/run/user/" + Quickshell.env("UID"))
@@ -61,6 +73,22 @@ Item {
   function clean(value, limit) {
     var text = String(value || "").replace(/\s+/g, " ").trim()
     return text.length > limit ? text.slice(0, limit - 1) + "…" : text
+  }
+
+  // Your answer to the request shown.
+  function reply(allow) {
+    if (!askReady) return
+    answeredId = ask.id
+    Quickshell.execDetached(["/usr/bin/python3", "-B", String(Qt.resolvedUrl("claudito-answer")).replace(/^file:\/\//, ""),
+                             "reply", ask.id, allow ? "allow" : "deny"])
+    ask = {}
+  }
+
+  // As it comes, or nothing: what you approve is never cut (answers.py checks it too).
+  function cleanAsk(a) {
+    if (!a || typeof a !== "object" || typeof a.text !== "string" || a.text === "" || a.text.length > 500
+        || !/^[0-9a-f]{32}$/.test(String(a.id)) || a.id === answeredId) return {}
+    return { id: a.id, tool: clean(a.tool, 40), text: a.text }
   }
 
   function num(value) {
@@ -102,7 +130,7 @@ Item {
     return kinds.indexOf(resume) >= 0 ? strings.t("ask." + resume) : strings.t("ask.tool").arg(t)
   }
   // The command, file or search it asks for, shown under the label while it waits.
-  readonly property string waitingDetail: mode === "waiting" && tool !== "" ? detail : ""
+  readonly property string waitingDetail: mode === "waiting" && tool !== "" ? (asking ? ask.text : detail) : ""
 
   // The hat a session wears: while it waits, the one of what it goes back to.
   function hatOf(m, resumeMode) {
@@ -140,7 +168,9 @@ Item {
       return out
     }
     if (!project || mode === "sleep") return []
-    return [agents.length > 1 ? project + " · " + strings.tn("agents", agents.length).arg(agents.length) : project]
+    var line = agents.length > 1 ? project + " · " + strings.tn("agents", agents.length).arg(agents.length) : project
+    return taskTotal > 0
+      ? [line, strings.t("tasks").arg(Commons.I18n.formatNumber(taskNow)).arg(Commons.I18n.formatNumber(taskTotal))] : [line]
   }
 
   function readView(text) {
@@ -170,6 +200,11 @@ Item {
     var keys = ["add", "del", "files", "cmds", "errs"]
     for (var i = 0; i < keys.length; i++) if (num(st[keys[i]]) > 0) nextStats[keys[i]] = Math.floor(num(st[keys[i]]))
     stats = nextStats
+    var t = v.tasks && typeof v.tasks === "object" ? v.tasks : {}
+    tasks = num(t.total) > 0 ? { done: Math.floor(num(t.done)), total: Math.min(60, Math.floor(num(t.total))) } : {}
+    var nextAsk = cleanAsk(v.ask)
+    if (nextAsk.id && nextAsk.id !== ask.id) askSettle.restart()
+    if (nextAsk.id !== ask.id) ask = nextAsk
     var crowd = Array.isArray(v.others) ? v.others.slice(0, 3) : []
     others = crowd.filter(function(o) { return o && typeof o === "object" }).map(function(o) {
       return { session: clean(o.session, 64), mode: clean(o.mode, 20) || "idle", tool: clean(o.tool, 40),

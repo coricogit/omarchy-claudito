@@ -17,6 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 import activity  # noqa: E402
+import answers  # noqa: E402
 import chimes  # noqa: E402
 import focus  # noqa: E402
 import insights  # noqa: E402
@@ -948,6 +949,157 @@ class WindowsPorts(unittest.TestCase):
         spans = daylog.spans_of(evs, start, end)
         self.assertEqual(len(spans), 2)
         self.assertEqual([(s[2], s[1] - s[0]) for s in spans], [("thinking", 10), ("build", 30)])
+
+
+class Tasks(unittest.TestCase):
+    """The to-do list behind "task 2 of 3"."""
+
+    setUp, send, run_hook, state = Hook.setUp, Hook.send, Hook.run_hook, Hook.state
+
+    def done(self, tool, args, answer=None, **more):
+        return self.send("PostToolUse", tool_name=tool, tool_input=args, tool_response=answer, **more).get("tasks", {})
+
+    def test_todo_write(self):
+        todos = [{"content": c, "status": st} for c, st in (("a", "completed"), ("b", "in_progress"), ("c", "pending"))]
+        self.done("TodoWrite", {"todos": todos})
+        self.assertEqual(activity.tasks_of(self.state()), {"done": 1, "total": 3})
+
+    def test_task_tools(self):
+        self.done("TaskCreate", {"subject": "a"}, {"task": {"id": "1", "subject": "a"}})
+        self.done("TaskCreate", {"subject": "b"}, "Task #2 created successfully: b")
+        self.assertEqual(self.done("TaskUpdate", {"taskId": "1", "status": "completed"}),
+                         {"1": "completed", "2": "pending"})
+        self.done("TaskUpdate", {"taskId": "9", "status": "completed"})   # never seen being created
+        self.done("TaskCreate", {"subject": "c"}, {"task": {"id": "3"}}, agent_id="sub")
+        self.assertEqual(self.done("TaskUpdate", {"taskId": "2", "status": "deleted"}), {"1": "completed"})
+        self.assertEqual(self.send("UserPromptSubmit").get("tasks", {}), {})   # all of it was finished
+
+    def test_no_list(self):
+        self.assertEqual(activity.tasks_of({}), {})
+        self.assertEqual(activity.tasks_of({"tasks": "x"}), {})
+
+
+class Answers(unittest.TestCase):
+    """Permission requests answered from Claudito, through the real hook."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.folder = os.path.join(self.dir, "claudito")
+        self.asks = os.path.join(self.folder, "ask")
+        self.env = {**os.environ, "XDG_RUNTIME_DIR": self.dir, "HOME": self.dir}
+        os.makedirs(self.folder)
+        self.settings(True)
+        with open(os.path.join(self.folder, "view.json"), "w") as f:
+            f.write("{}")
+
+    def settings(self, on):
+        folder = os.path.join(self.dir, ".local", "state", "claudito")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "omarchy.json"), "w") as f:
+            json.dump({"answer": on}, f)
+
+    def ask(self, command="touch x"):
+        p = subprocess.Popen([sys.executable, os.path.join(ROOT, "claudito-answer")], env=self.env,
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(p.kill)
+        p.stdin.write(json.dumps({"hook_event_name": "PermissionRequest", "session_id": "s", "tool_name": "Bash",
+                                  "tool_input": {"command": command}}).encode())
+        p.stdin.close()
+        p.stdin = None
+        for _ in range(100):
+            found = [n[:-5] for n in os.listdir(self.asks) if re.fullmatch(r"[0-9a-f]{32}\.json", n)] \
+                if os.path.isdir(self.asks) else []
+            if found:
+                return p, found[0]
+            if p.poll() is not None:
+                break
+            time.sleep(0.05)
+        return p, None
+
+    def reply(self, *args):
+        return subprocess.run([sys.executable, os.path.join(ROOT, "claudito-answer"), "reply", *args],
+                              env=self.env, capture_output=True).returncode
+
+    def test_allow_and_deny(self):
+        for answer in ("allow", "deny"):
+            p, ask_id = self.ask()
+            self.assertEqual(self.reply(ask_id, answer), 0)
+            out, err = p.communicate(timeout=10)
+            d = json.loads(out)["hookSpecificOutput"]
+            self.assertEqual((d["hookEventName"], d["decision"]["behavior"], err), ("PermissionRequest", answer, b""))
+            self.assertEqual(os.listdir(self.asks), [])
+
+    def test_answered_in_the_terminal(self):
+        p, ask_id = self.ask()
+        os.unlink(os.path.join(self.asks, ask_id + ".json"))   # what claudito-watch does
+        self.assertEqual(p.communicate(timeout=10), (b"", b""))
+        self.assertEqual(self.reply(ask_id, "allow"), 1)
+
+    def test_decides_nothing_when_off(self):
+        self.settings(False)
+        p, ask_id = self.ask()
+        self.assertIsNone(ask_id)
+        self.assertEqual((p.communicate(timeout=10), p.returncode), ((b"", b""), 0))
+
+    def test_bad_replies(self):
+        for args in (("../../x", "allow"), ("a" * 32, "allow"), ("a" * 32, "always")):
+            self.assertEqual(self.reply(*args), 1)
+
+    def test_only_what_can_be_read_whole(self):
+        q = answers.question
+        self.assertEqual(q("Bash", {"command": "make\nmake install"}), "make\nmake install")
+        self.assertIsNone(q("Bash", {"command": "x" * 501}))
+        self.assertIsNone(q("Bash", {"command": "\n".join("abcdefghijklmnop")}))
+        self.assertIsNone(q("Bash", {"command": "rm \u202egpj.x"}))    # hides what it does
+        self.assertIsNone(q("Bash", {"command": "ls", "dangerouslyDisableSandbox": True}))
+        self.assertIsNone(q("Edit", {"file_path": "/x"}))
+        self.assertIsNone(q("Bash", {}))
+
+    def test_current(self):
+        old = answers.ASK_DIR
+        self.addCleanup(setattr, answers, "ASK_DIR", old)
+        answers.ASK_DIR = self.dir
+        for ask_id, session in (("a" * 32, "s"), ("b" * 32, "gone")):
+            answers.write(answers.path_of(ask_id, ".json"),
+                          json.dumps({"session": session, "tool": "Bash", "text": "ls", "ts": NOW}))
+        views = {"s": {"mode": "waiting"}, "gone": {"mode": "thinking"}}
+        shown = answers.current({"session": "s"}, views, NOW + 1)
+        self.assertEqual(shown, {"id": "a" * 32, "tool": "Bash", "text": "ls"})
+        self.assertTrue(os.path.exists(answers.path_of("b" * 32, ".json")))    # its state may be on its way
+        answers.current({"session": "s"}, views, NOW + 5)
+        self.assertFalse(os.path.exists(answers.path_of("b" * 32, ".json")))
+
+
+class Setup(unittest.TestCase):
+    def test_answer_hook(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = {**os.environ, "CLAUDE_CONFIG_DIR": d}
+            path = os.path.join(d, "settings.json")
+            mine = {"hooks": {"PermissionRequest": [{"hooks": [{"type": "command", "command": "mine"}]}]}}
+            with open(path, "w") as f:
+                json.dump(mine, f)
+
+            def run(*args):
+                return subprocess.run([os.path.join(ROOT, "setup"), *args], env=env, capture_output=True).returncode
+
+            def commands():
+                with open(path) as f:
+                    return [h for e in json.load(f)["hooks"].get("PermissionRequest", []) for h in e["hooks"]]
+
+            self.assertEqual(run(), 0)
+            self.assertEqual((run("--answer", "on"), run("--answer", "on"), run()), (0, 0, 0))
+            ours = [h for h in commands() if "claudito-answer" in h["command"]]
+            self.assertEqual([(h.get("async"), h["timeout"]) for h in ours], [(None, 600)])
+            self.assertEqual(run("--check"), 0)
+            self.assertEqual(run("--answer", "off"), 0)
+            self.assertFalse([h for h in commands() if "claudito-answer" in h["command"]])
+            self.assertEqual(run("--check"), 0)
+            run("--answer", "on")
+            self.assertEqual(run("--remove"), 0)
+            with open(path) as f:
+                self.assertEqual(json.load(f), mine)
 
 
 if __name__ == "__main__":

@@ -43,6 +43,8 @@ Item {
   // Keep quiet (no sounds, no notifications) while Do not disturb is on.
   property bool respectQuiet: true
   property bool hideInGames: true
+  // Buttons to answer permission requests (claudito-answer); off until asked for.
+  property bool answer: false
   property bool loaded: false
 
   readonly property string dir: Quickshell.env("HOME") + "/.local/state/claudito"
@@ -71,6 +73,7 @@ Item {
     sounds = s.sounds === true
     respectQuiet = s.respectQuiet !== false
     hideInGames = s.hideInGames !== false
+    answer = s.answer === true
     loaded = true
   }
 
@@ -95,7 +98,7 @@ Item {
                  fetchLimits: fetchLimits,
                  notifyWaiting: notifyWaiting, notifyDone: notifyDone, notifyLimit: notifyLimit, skin: skin, barStyle: barStyle, caption: caption,
                  captionAuto: captionAuto, sounds: sounds, respectQuiet: respectQuiet,
-                 hideInGames: hideInGames }
+                 hideInGames: hideInGames, answer: answer }
     next[name] = value
     var payload = JSON.stringify(next)
     apply(payload)
