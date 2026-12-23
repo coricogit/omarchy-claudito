@@ -220,5 +220,10 @@
   "bar.working": "Working",
   "session.focus": "Focus",
   "tooltip.clicksSession": "Right-click: focus session · Middle-click: refresh",
-  "tooltip.clicksIdle": "Right-click: toggle buddy · Middle-click: refresh"
+  "tooltip.clicksIdle": "Right-click: toggle buddy · Middle-click: refresh",
+  "tasks": "Task %1 of %2",
+  "answer": "Answer permissions from Claudito",
+  "answerHint": "Buttons to allow or deny commands, in the bubble and in this panel. The terminal asks too, and the first answer counts. File edits are answered in the terminal. Works in new sessions",
+  "answer.allow": "Allow once",
+  "answer.deny": "Deny"
 }

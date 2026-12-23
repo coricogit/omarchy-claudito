@@ -26,6 +26,7 @@ Panel {
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
   ClauditoState { id: claude }
+  readonly property alias claudeState: claude   // for AskSection
   BuddySettings { id: buddySettings }
   // For the section and component files, which can't see this file's ids.
   readonly property var translations: strings
@@ -301,6 +302,20 @@ Panel {
     if (!connectProc.running) connectProc.running = true
   }
 
+  // Answering permission requests from here: the setting, and the hook that waits.
+  function setAnswer(on) {
+    if (answerProc.running) return
+    connectError = ""
+    answerProc.on = on
+    answerProc.command = ["/bin/bash", setupScript, "--answer", on ? "on" : "off"]
+    answerProc.running = true
+  }
+  Process {
+    id: answerProc
+    property bool on: false
+    onExited: function(code) { if (code === 0) buddySettings.set("answer", answerProc.on) }
+  }
+
   // Is Claude Code hooked up? ./setup --check exits 0 when it is.
   Process {
     id: checkProc
@@ -382,11 +397,12 @@ Panel {
   property bool cursorActive: false
   readonly property var sections: {
     var list = !connected ? ["connect"] : []
+    if (activeTab === "now" && claude.asking) list.push("ask")
     if (activeTab === "now") return list.concat(canFocusSession ? ["focusSession", "web"] : ["web"])
     if (activeTab === "activity") return list.concat(["period", "web"])
     return list.concat(["buddy", "onTop", "monitor", "corner", "size",
                         "barStyle", "skin", "caption", "captionAuto",
-                        "season", "wearHat", "wearOutfit", "wearFestive", "notifyWaiting", "notifyDone",
+                        "season", "wearHat", "wearOutfit", "wearFestive", "notifyWaiting", "answer", "notifyDone",
                         "notifyLimit", "sounds", "respectQuiet", "hideInGames", "fetchLimits"])
   }
   onActiveTabChanged: {
@@ -411,7 +427,7 @@ Panel {
   }
 
   function moveCursorH(dx) {
-    var count = focusSection === "period" ? 3 : focusSection === "corner" ? 4 : focusSection === "size" ? 3
+    var count = focusSection === "ask" ? 2 : focusSection === "period" ? 3 : focusSection === "corner" ? 4 : focusSection === "size" ? 3
       : focusSection === "season" ? buddySettings.seasons.length
       : focusSection === "barStyle" ? buddySettings.barStyles.length
       : focusSection === "skin" ? buddySettings.skins.length
@@ -422,6 +438,10 @@ Panel {
 
   function activateCursor() {
     if (focusSection === "period") period = selectedIndex
+    else if (focusSection === "answer") setAnswer(!buddySettings.answer)
+    else if (focusSection === "ask") {   // only with one of the two picked
+      if (cursorActive && (selectedIndex === 0 || selectedIndex === 1)) claude.reply(selectedIndex === 0)
+    }
     else if (["buddy", "onTop", "wearHat", "wearOutfit", "wearFestive", "notifyWaiting", "notifyDone",
               "notifyLimit", "captionAuto", "sounds", "respectQuiet", "hideInGames", "fetchLimits"].indexOf(focusSection) >= 0)
       buddySettings.set(focusSection, !buddySettings[focusSection])
@@ -666,6 +686,7 @@ Panel {
             width: parent.width
             spacing: Style.space(12)
 
+            AskSection { plugin: root; claude: root.claudeState }
             LimitsSection { plugin: root }
             PanelSeparator { foreground: root.fg }
             SessionSection { plugin: root }

@@ -87,6 +87,13 @@ widgets.
   | Autumn | Acorn cap with a leaf | Knitted sweater |
   | Winter | Bobble hat | Scarf |
 
+- **Task progress**: when Claude Code keeps a to-do list, the bubble says which
+  task it is on ("Task 4 of 7").
+- **Answer permissions** (off until you turn it on): **Allow once** and **Deny**
+  buttons in the bubble and in the panel, with the whole command. The terminal
+  asks as always, and whichever you answer first counts. Commands too long to
+  show whole, commands with hidden characters and file edits are only answered
+  in the terminal, and there is no "always allow".
 - **Notifications**, for 5 seconds, when Claude has been waiting for you for
   more than 5 seconds and when a task of a minute or more ends. Permissions in
   the Claude desktop app are left to the app's own notifications.
@@ -165,6 +172,12 @@ terminal, so it also looks at the status Claude Code keeps in
 `~/.claude/sessions`. That folder is internal to Claude Code: if it changes,
 Claudito goes back to the hooks alone. The caption shows file names, search patterns, web domains and
 the descriptions of terminal commands, never file contents.
+
+Answering permissions adds one more hook, `claudito-answer`, on
+`PermissionRequest`; the panel's switch adds it and takes it out. This one is not
+async: it leaves the request in `$XDG_RUNTIME_DIR/claudito/ask` and waits up to
+10 minutes for the button, while Claude Code asks in the terminal. If you answer
+there, or Claudito isn't running, it ends without deciding anything.
 
 Plan limits and the live session come from Claude Code's status line, which
 `claudito-statusline` saves next to it, so they update while Claude Code is

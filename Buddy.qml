@@ -305,7 +305,11 @@ Scope {
       readonly property int minisW: agents.length ? Math.min(agents.length, 3) * miniW + (agents.length > 3 ? 24 : 0) : 0
       readonly property int sideW: othersW + minisW
       // x of the main slot, and the direction "outwards" (-1 to the left).
-      readonly property int mainX: atLeft ? 0 : sideW
+      readonly property int mainX: atLeft ? 0 : pad + sideW
+      // While it asks for a permission the bubble needs room to show all of it.
+      readonly property bool asking: bubbleStyle && claude.asking && !covered
+      readonly property int askW: Style.space(340)
+      readonly property int pad: atLeft ? 0 : implicitWidth - sideW - slotW
       readonly property int outward: atLeft ? 1 : -1
       readonly property int mainCenterX: mainX + slotW / 2
       readonly property int topArea: bubbleStyle ? bubble.height + Style.space(10) : (atTop ? caption.height + Style.space(6) : 0)
@@ -313,7 +317,7 @@ Scope {
       readonly property int bottomArea: bubbleStyle ? (others.length ? 18 : 4) : (atTop ? 0 : caption.height + Style.space(6))
       readonly property bool bubbleStyle: root.bubbleStyle
 
-      implicitWidth: sideW + slotW
+      implicitWidth: Math.max(sideW + slotW, asking ? askW : 0)
       implicitHeight: topArea + root.buddyHeight + bottomArea
 
       // Normal keeps it clear of the bar's exclusive zone.
@@ -334,6 +338,7 @@ Scope {
         id: clickable
         item: buddy
         Region { item: othersRow }
+        Region { item: askArea }
       }
       Region { id: nothing }
 
@@ -343,7 +348,7 @@ Scope {
       Item {
         id: othersRow
         visible: !window.covered
-        x: window.atLeft ? window.slotW + window.minisW : 0
+        x: window.atLeft ? window.slotW + window.minisW : window.pad
         y: window.baseY - Math.round(50 * root.pc)
         width: window.othersW
         height: Math.round(50 * root.pc) + 16
@@ -467,7 +472,7 @@ Scope {
       }
       Text {
         visible: !window.covered && window.agents.length > 3
-        x: window.atLeft ? window.slotW + window.minisW - 22 : window.othersW + 2
+        x: window.atLeft ? window.slotW + window.minisW - 22 : window.pad + window.othersW + 2
         y: window.baseY - 20
         textFormat: Text.PlainText
         text: "+" + (window.agents.length - 3)
@@ -488,10 +493,10 @@ Scope {
         readonly property color fill: sign ? "#4A3424" : "#FFFDF8"
         readonly property color ink: sign ? "#24170E" : "#1A1A1A"
         readonly property color textColor: sign ? "#FFE8C2" : "#1A1A1A"
-        width: Math.min(window.slotW - 8, Math.max(bubbleLabel.implicitWidth, bubbleSub.visible ? bubbleSub.implicitWidth : 0,
+        width: window.asking ? window.askW : Math.min(window.slotW - 8, Math.max(bubbleLabel.implicitWidth, bubbleSub.visible ? bubbleSub.implicitWidth : 0,
                                                     bubbleAsk.visible ? bubbleAsk.implicitWidth + 12 : 0) + 22)
         height: bubbleCol.implicitHeight + 12
-        x: window.mainCenterX - width / 2
+        x: window.asking ? (window.atLeft ? 0 : window.implicitWidth - width) : window.mainCenterX - width / 2
         y: 0
 
         Rectangle { x: bubble.b; width: parent.width - 2 * bubble.b; height: parent.height; color: bubble.ink }
@@ -500,7 +505,7 @@ Scope {
         // Stepped tail pointing down at the head.
         Item {
           visible: !bubble.sign
-          x: bubble.width / 2 - 6
+          x: window.mainCenterX - bubble.x - 6
           y: bubble.height - bubble.b
           Rectangle { x: 3; width: 6; height: bubble.b; color: bubble.fill }
           Rectangle { y: bubble.b; width: 3; height: 3; color: bubble.ink }
@@ -550,8 +555,50 @@ Scope {
               color: "#F2D58E"
               font.family: Style.font.family
               font.pixelSize: Style.font.caption
-              horizontalAlignment: Text.AlignHCenter
-              elide: Text.ElideMiddle
+              horizontalAlignment: window.asking ? Text.AlignLeft : Text.AlignHCenter
+              wrapMode: window.asking ? Text.WrapAnywhere : Text.NoWrap
+              elide: window.asking ? Text.ElideNone : Text.ElideMiddle
+            }
+          }
+          // Your answer. The terminal asks too: the first one counts.
+          Item {
+            width: parent.width
+            height: window.asking ? 34 : 0
+            visible: window.asking
+            Row {
+              id: askRow
+              anchors.centerIn: parent
+              spacing: 8
+              opacity: claude.askReady ? 1 : 0.5
+              Repeater {
+                model: [{ allow: true, label: "answer.allow" }, { allow: false, label: "answer.deny" }]
+                Rectangle {
+                  id: askButton
+                  required property var modelData
+                  width: askLabel.implicitWidth + 24
+                  height: 28
+                  color: modelData.allow ? (askMouse.containsMouse ? "#3A3531" : "#1A1A1A") : (askMouse.containsMouse ? "#E6DFD3" : "#FFFDF8")
+                  border.width: 2
+                  border.color: "#1A1A1A"
+                  Text {
+                    id: askLabel
+                    anchors.centerIn: parent
+                    textFormat: Text.PlainText
+                    text: strings.t(askButton.modelData.label)
+                    color: askButton.modelData.allow ? "#FFFDF8" : "#1A1A1A"
+                    font.family: Style.font.family
+                    font.bold: true
+                    font.pixelSize: Style.font.caption
+                  }
+                  MouseArea {
+                    id: askMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: claude.reply(askButton.modelData.allow)
+                  }
+                }
+              }
             }
           }
           Text {
@@ -568,6 +615,15 @@ Scope {
             elide: Text.ElideMiddle
           }
         }
+      }
+
+      // Where the bubble takes clicks: nowhere, unless it has buttons.
+      Item {
+        id: askArea
+        x: bubble.x
+        y: bubble.y
+        width: window.asking && bubble.visible ? bubble.width : 0
+        height: window.asking && bubble.visible ? bubble.height : 0
       }
 
       // ---------- Classic caption, under the buddy (over it in a top corner) ----------

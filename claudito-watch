@@ -21,6 +21,7 @@ import traceback  # noqa: E402
 import wake  # noqa: E402
 
 import activity  # noqa: E402
+import answers  # noqa: E402
 import chimes  # noqa: E402
 import focus  # noqa: E402
 import insights  # noqa: E402
@@ -125,7 +126,7 @@ def load_limits_status(now):
     return status
 
 
-def build_view(view, views, season, limit, pids, limit_warn=0, holiday=""):
+def build_view(view, views, season, limit, pids, limit_warn=0, holiday="", ask=None):
     """The text of view.json: the session shown, the other awake ones beside
     it, its subagents, the summary of its last turn and the plan limit."""
     others, more = activity.crowd(views or {}, view)
@@ -133,6 +134,9 @@ def build_view(view, views, season, limit, pids, limit_warn=0, holiday=""):
            "ts": view["ts"], "turn": view["turn"],
            "agents": [{k: a[k] for k in ("id", "mode", "detail", "type")} for a in view.get("agents") or []],
            "stats": view.get("stats") or {},
+           "tasks": view.get("tasks") or {},
+           # A permission request to answer from here (see answers.py).
+           "ask": ask or {},
            "others": [trimmed(v, pids) for v in others], "more": more,
            "limit": limit,
            # The 5-hour window last warned about, for corico.keyboard's alert.
@@ -175,7 +179,8 @@ def main():
     sessions = activity.sessions_dir()
     # What wakes it: the hook's state, the status line's limits, cached plan
     # limits, and Claude Code's session files; not the files it writes itself.
-    watch = wake.Watch([DIR, sessions], want=lambda folder, name: (
+    os.makedirs(answers.ASK_DIR, mode=0o700, exist_ok=True)
+    watch = wake.Watch([DIR, sessions, answers.ASK_DIR], want=lambda folder, name: (
         name in ("state.json", "statusline.json", "plan.json") if folder == DIR else name.endswith(".json")))
     asleep = False
 
@@ -234,8 +239,9 @@ def main():
                             except OSError:
                                 pass
                             print(json.dumps({"kind": "weekLimit", **warn}), flush=True)
+                    ask = answers.current(view, views, now) if views is not None else {}
                     out = build_view(view, views, season, limits.closest(limits.rows(status, now)), pids,
-                                     warned or 0, holiday=holiday)
+                                     warned or 0, holiday=holiday, ask=ask)
                     if out != written:
                         write_view(out)
                         written = out

@@ -8,6 +8,7 @@
 #   ./setup            connect
 #   ./setup --check    exit 0 if connected, 1 if not
 #   ./setup --remove   disconnect
+#   ./setup --answer on|off   let Claudito answer permission requests, or not
 
 set -euo pipefail
 
@@ -20,6 +21,7 @@ TILDE_DIR="${DIR/#$HOME/\~}"
 # Code with a quiet no-op instead of a hook or status line that fails.
 guarded() { printf '[ -x %s ] && exec %s; true' "$1" "$1"; }
 HOOK_CMD="$(guarded "$TILDE_DIR/claudito-hook")"
+ANSWER_CMD="$(guarded "$TILDE_DIR/claudito-answer")"
 STATUS_CMD="$(guarded "$TILDE_DIR/claudito-statusline")"
 EVENTS=(SessionStart UserPromptSubmit PreToolUse PostToolUse PostToolUseFailure
         PermissionRequest Notification Stop SessionEnd
@@ -36,6 +38,8 @@ JQ_REMOVE='
     ) | with_entries(select((.value | length) > 0)))
     | if (.hooks | length) == 0 then del(.hooks) else . end
   else . end'
+
+JQ_REMOVE_ANSWER="${JQ_REMOVE//claudito-hook/claudito-answer}"
 
 edit_settings() {   # $1 = jq program, extra args after
   local prog="$1"; shift
@@ -66,13 +70,26 @@ case "${1:-}" in
     ;;
   --remove)
     [[ -f $SETTINGS ]] || exit 0
-    edit_settings "$JQ_REMOVE"' |
+    edit_settings "$JQ_REMOVE | $JQ_REMOVE_ANSWER"' |
       if ((.statusLine.command // "") | contains("claudito-statusline")) then del(.statusLine) else . end'
     echo "Claudito disconnected from Claude Code (backup: $SETTINGS.claudito-backup)."
     exit 0
     ;;
+  --answer)
+    case "${2:-}" in
+      # Not async: Claude Code reads its answer. It asks in the terminal meanwhile.
+      on) edit_settings "$JQ_REMOVE_ANSWER"' |
+            .hooks.PermissionRequest = ((.hooks.PermissionRequest // []) + [{
+              "hooks": [{ "type": "command", "command": $cmd, "timeout": 600 }]
+            }])' --arg cmd "$ANSWER_CMD" ;;
+      off) [[ -f $SETTINGS ]] || exit 0
+           edit_settings "$JQ_REMOVE_ANSWER" ;;
+      *) echo "setup --answer on|off" >&2; exit 1 ;;
+    esac
+    exit 0
+    ;;
   "" ) ;;
-  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
 
 events_json="$(printf '%s\n' "${EVENTS[@]}" | jq -R . | jq -s .)"

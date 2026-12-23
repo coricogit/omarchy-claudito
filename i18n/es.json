@@ -220,5 +220,10 @@
   "bar.working": "Trabajando",
   "session.focus": "Ir a ventana",
   "tooltip.clicksSession": "Clic der.: ir a la sesión · Clic medio: actualizar",
-  "tooltip.clicksIdle": "Clic der.: mostrar/ocultar buddy · Clic medio: actualizar"
+  "tooltip.clicksIdle": "Clic der.: mostrar/ocultar buddy · Clic medio: actualizar",
+  "tasks": "Tarea %1 de %2",
+  "answer": "Responder permisos desde Claudito",
+  "answerHint": "Botones para permitir o denegar comandos, en el bocadillo y en este panel. La terminal pregunta igual y cuenta la primera respuesta. Las ediciones de archivos se responden en la terminal. Vale para las sesiones nuevas",
+  "answer.allow": "Permitir una vez",
+  "answer.deny": "Denegar"
 }
