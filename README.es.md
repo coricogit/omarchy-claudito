@@ -175,8 +175,12 @@ Los límites del plan y la sesión en vivo salen de la status line de Claude
 Code, que `claudito-statusline` guarda al lado, así que se actualizan mientras
 Claude Code está abierto. El historial sale de tus transcripciones locales en
 `~/.claude/projects` (las lee `claudito-usage` y las guarda en caché en
-`~/.cache/claudito`) y la cuenta, de `claude auth status`. No se envía nada a
-ningún sitio.
+`~/.cache/claudito`) y la cuenta, de `claude auth status`.
+
+Solo una cosa sale de tu computadora: cuando ninguna status line ha reportado
+en 5 minutos, `planusage.py` le pide los límites del plan a Anthropic
+(`api.anthropic.com/api/oauth/usage`), como mucho cada 5 minutos, con la sesión
+de Claude Code y solo para leer. Se apaga con **Pedir límites a Anthropic** en el panel.
 
 Si el hook falla, lo deja escrito en `hook.log`, junto a `state.json`.
 Pruebas: `python3 tests/test_claudito.py`.
