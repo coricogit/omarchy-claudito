@@ -493,11 +493,37 @@ Scope {
         readonly property color fill: sign ? "#4A3424" : "#FFFDF8"
         readonly property color ink: sign ? "#24170E" : "#1A1A1A"
         readonly property color textColor: sign ? "#FFE8C2" : "#1A1A1A"
-        width: window.asking ? window.askW : Math.min(window.slotW - 8, Math.max(bubbleLabel.implicitWidth, bubbleSub.visible ? bubbleSub.implicitWidth : 0,
-                                                    bubbleAsk.visible ? bubbleAsk.implicitWidth + 12 : 0) + 22)
+        // Measured on unsized copies: the shown texts take their width from
+        // the bubble, so reading their implicitWidth made a binding loop.
+        width: window.asking ? window.askW : Math.min(window.slotW - 8, Math.max(labelMeasure.implicitWidth,
+                                                    bubbleSub.visible ? subMeasure.implicitWidth : 0,
+                                                    bubbleAskBox.visible ? askMeasure.implicitWidth + 12 : 0) + 22)
         height: bubbleCol.implicitHeight + 12
         x: window.asking ? (window.atLeft ? 0 : window.implicitWidth - width) : window.mainCenterX - width / 2
         y: 0
+
+        Text {
+          id: labelMeasure
+          visible: false
+          textFormat: Text.PlainText
+          text: bubbleLabel.text
+          font: bubbleLabel.font
+        }
+        Text {
+          id: askMeasure
+          visible: false
+          textFormat: Text.PlainText
+          text: bubbleAsk.text
+          font: bubbleAsk.font
+        }
+        Text {
+          id: subMeasure
+          visible: false
+          textFormat: Text.PlainText
+          text: bubbleSub.text
+          font: bubbleSub.font
+          lineHeight: bubbleSub.lineHeight
+        }
 
         Rectangle { x: bubble.b; width: parent.width - 2 * bubble.b; height: parent.height; color: bubble.ink }
         Rectangle { y: bubble.b; width: parent.width; height: parent.height - 2 * bubble.b; color: bubble.ink }
